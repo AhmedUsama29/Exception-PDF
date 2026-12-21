@@ -548,7 +548,7 @@ function cleanupEmptyGroups() {
   state.groups = state.groups.filter((g) => used.has(g.id));
 }
 
-function moveTabNextTo(dragTab, targetTab) {
+function moveTabRelative(dragTab, targetTab, pos = 'after') {
   const fromIdx = state.tabs.findIndex((t) => t.id === dragTab.id);
   if (fromIdx === -1) return;
   const [moved] = state.tabs.splice(fromIdx, 1);
@@ -556,13 +556,33 @@ function moveTabNextTo(dragTab, targetTab) {
   if (toIdx === -1) {
     state.tabs.push(moved);
   } else {
-    state.tabs.splice(toIdx + 1, 0, moved);
+    state.tabs.splice(pos === 'before' ? toIdx : toIdx + 1, 0, moved);
   }
 }
 
+function getTabDropZone(itemEl, clientX) {
+  const r = itemEl.getBoundingClientRect();
+  const frac = (clientX - r.left) / Math.max(1, r.width);
+  if (frac < 0.28) return 'before';
+  if (frac > 0.72) return 'after';
+  return 'group';
+}
+
+function updateSaveButtonState() {
+  if (!el.btnSave) return;
+  const tab = getActiveTab();
+  const isDirty = !!(tab && tab.dirty);
+  el.btnSave.classList.toggle('is-dirty', isDirty);
+  el.btnSave.classList.toggle('is-clean', !isDirty);
+  el.btnSave.disabled = !isDirty;
+  el.btnSave.title = isDirty
+    ? 'Save unsaved changes into PDF (Ctrl+S)'
+    : 'All changes saved';
+}
+
 function clearTabDropIndicators() {
-  el.tabsContainer.querySelectorAll('.drop-group-target, .drop-target').forEach((node) => {
-    node.classList.remove('drop-group-target', 'drop-target');
+  el.tabsContainer.querySelectorAll('.drop-group-target, .drop-target, .drop-insert-before, .drop-insert-after').forEach((node) => {
+    node.classList.remove('drop-group-target', 'drop-target', 'drop-insert-before', 'drop-insert-after');
   });
   const strip = document.getElementById('tab-strip');
   if (strip) strip.classList.remove('drop-ungroup');
@@ -641,6 +661,7 @@ function renderTabs() {
 
     el.tabsContainer.appendChild(createTabEl(tab));
   }
+  updateSaveButtonState();
 }
 
 // Allow dropping a grouped tab onto the empty tab strip / spacer to remove it from its group
@@ -734,28 +755,43 @@ function createTabEl(tab) {
     if (!draggedTabId || draggedTabId === tab.id) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    item.classList.add('drop-group-target');
+    const zone = getTabDropZone(item, e.clientX);
+    item.classList.remove('drop-group-target', 'drop-insert-before', 'drop-insert-after');
+    if (zone === 'before') item.classList.add('drop-insert-before');
+    else if (zone === 'after') item.classList.add('drop-insert-after');
+    else item.classList.add('drop-group-target');
   });
   item.addEventListener('dragleave', () => {
-    item.classList.remove('drop-group-target');
+    item.classList.remove('drop-group-target', 'drop-insert-before', 'drop-insert-after');
   });
   item.addEventListener('drop', (e) => {
     if (!draggedTabId || draggedTabId === tab.id) return;
     e.preventDefault();
     e.stopPropagation();
     droppedOnTabBar = true;
+    const zone = getTabDropZone(item, e.clientX);
     clearTabDropIndicators();
 
     const dragTab = state.tabs.find((t) => t.id === draggedTabId);
     if (!dragTab) return;
 
+    // Edge drop zones (left / right 28%): REORDER tabs cleanly without creating a group!
+    if (zone === 'before' || zone === 'after') {
+      dragTab.groupId = tab.groupId || null;
+      moveTabRelative(dragTab, tab, zone);
+      cleanupEmptyGroups();
+      renderTabs();
+      saveConfig();
+      return;
+    }
+
+    // Center drop zone (middle 44%): GROUP tabs (Edge-style)!
     if (tab.groupId) {
-      // Dropped onto a tab inside an existing group -> add dragged tab to that group
       const grp = state.groups.find((g) => g.id === tab.groupId);
       if (grp) {
         dragTab.groupId = grp.id;
         grp.collapsed = false;
-        moveTabNextTo(dragTab, tab);
+        moveTabRelative(dragTab, tab, 'after');
         cleanupEmptyGroups();
         renderTabs();
         saveConfig();
@@ -764,7 +800,6 @@ function createTabEl(tab) {
       }
     }
 
-    // Dropped onto an ungrouped tab -> auto-create Unnamed group with both tabs & open naming modal (Edge-style!)
     const grp = {
       id: uid(),
       name: 'Unnamed',
@@ -774,7 +809,7 @@ function createTabEl(tab) {
     state.groups.push(grp);
     tab.groupId = grp.id;
     dragTab.groupId = grp.id;
-    moveTabNextTo(dragTab, tab);
+    moveTabRelative(dragTab, tab, 'after');
     cleanupEmptyGroups();
     renderTabs();
     saveConfig();

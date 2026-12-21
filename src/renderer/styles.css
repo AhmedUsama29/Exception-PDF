@@ -138,6 +138,26 @@ html, body {
   color: var(--text);
 }
 
+.tab-item.drop-insert-before::before,
+.tab-item.drop-insert-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  z-index: 5;
+}
+
+.tab-item.drop-insert-before::before {
+  left: -2px;
+}
+
+.tab-item.drop-insert-after::after {
+  right: -2px;
+}
+
 .tab-item.is-dragging {
   opacity: 0.45;
 }
@@ -282,6 +302,23 @@ html, body {
 .icon-btn.active {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+#btn-save.is-clean {
+  opacity: 0.32;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+#btn-save.is-clean:hover {
+  background: transparent;
+}
+
+#btn-save.is-dirty {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--accent-soft);
+  position: relative;
 }
 
 .address-bar {

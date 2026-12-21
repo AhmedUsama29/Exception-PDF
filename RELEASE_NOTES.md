@@ -1,14 +1,16 @@
-## Exception PDF v1.0.5 — Windows & Android
+## Exception PDF v1.0.6 — Windows & Android
 
-### Fixed & Improved
-- **Mobile Pinch & Button Zoom**: rewritten with exact page anchoring (`pageNum`, `fracY`, `fracX`), atomic DOM swaps, and `isRendering` guard — zooming never jumps back to page 1.
-- **PC → Mobile Bookmark Sync**: bookmarks (including Arabic labels like *الفورمولا*) are now embedded directly inside saved PDFs (`EXPDF_META`) and load automatically on Android.
-- **PC → Mobile Side-by-Side Notes**: attached side notes stay **side-by-side** next to their slide on Android with a `Note ▸` / `‹` collapse toggle.
-- **Arabic / Unicode Text Notes Export**: text notes are exported as crisp 3× high-DPI PNGs inside the PDF so Arabic, English, and emojis render identically on Android and every PDF viewer.
-- **Fully Automated Releases**: GitHub Actions automatically builds and publishes both **`ExceptionPDF.zip`** (Windows) and **`ExceptionPDF-Android.apk`** (Android) with full release notes.
+### New & Improved (Windows)
+- **Tab Reordering vs Tab Grouping**:
+  - Drag a tab to the **left or right edge (28%)** of another tab → shows a crisp blue insertion bar and **reorders tabs cleanly without creating a group**.
+  - Drag a tab onto the **middle (44%)** of another tab → highlights the tab and **creates/joins a Tab Group** (Edge-style).
+- **Smart Save Button**: `#btn-save` is now **dimmed/disabled** (`All changes saved`) when the active PDF has no unsaved changes, and lights up in **accent blue** the moment you edit anything.
+
+### Previous Highlights (v1.0.5)
+- Fixed mobile anchored pinch/button zoom (never jumps to page 1)
+- Embedded **PC → Mobile Bookmarks** & **Side-by-Side Note pairs** (`EXPDF_META`) and crisp **3× PNG Arabic/Unicode Text Notes** inside saved PDFs
+- Android **Open with / Share**, fixed toolbars, multi-tab strip, and Pen / Highlighter / Eraser / Text / Undo tools
 
 ### Downloads
 - **Windows:** download `ExceptionPDF.zip`, extract anywhere, double-click **`ExceptionPDF.vbs`** (optional: run `Set-As-Default-PDF.bat` once to set as default `.pdf` viewer).
-- **Android:** download and install `ExceptionPDF-Android.apk` (supports **Open with → Exception PDF**, tabs, pinch-to-zoom, Pen/Highlighter/Eraser/Text/Undo, Bookmarks, Side-by-Side view, Dark Page Mode, and Arabic translation).
-
-> **Tip:** Re-open and press **Save (`Ctrl+S`)** once on any older PDF in Windows `v1.0.5` to embed its bookmarks, side-note layout, and Arabic text notes before sending it to your phone.
+- **Android:** download and install `ExceptionPDF-Android.apk`.
