@@ -1,0 +1,716 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { PDFDocument, rgb, StandardFonts, degrees } = require('pdf-lib');
+
+// Preserve existing user config/shortcuts if upgrading from earlier versions
+try {
+  const appData = app.getPath('appData');
+  const currentCfg = path.join(appData, 'exception-pdf', 'config.json');
+  if (!fs.existsSync(currentCfg)) {
+    const legacy = ['ahmed-pdf', 'inkpdf-reader']
+      .map((name) => path.join(appData, name))
+      .find((dir) => fs.existsSync(path.join(dir, 'config.json')));
+    if (legacy) app.setPath('userData', legacy);
+  }
+} catch {}
+
+const windows = new Set();
+const windowStateMap = new WeakMap(); // win -> { allowClose: boolean, detachedTab?: object }
+let lastFocusedWindow = null;
+
+function getTargetWindow() {
+  if (lastFocusedWindow && !lastFocusedWindow.isDestroyed()) return lastFocusedWindow;
+  for (const w of windows) {
+    if (!w.isDestroyed()) return w;
+  }
+  return null;
+}
+
+function getDataDir(sub) {
+  const dir = path.join(app.getPath('userData'), sub);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+function getConfigPath() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function hashFilePath(filePath) {
+  const norm = path.resolve(filePath).toLowerCase();
+  return crypto.createHash('sha1').update(norm).digest('hex');
+}
+
+function getAnnotationMetaPath(filePath) {
+  return path.join(getDataDir('annotations'), `${hashFilePath(filePath)}.json`);
+}
+
+function getBasePdfPath(filePath) {
+  return path.join(getDataDir('base-pdfs'), `${hashFilePath(filePath)}.pdf`);
+}
+
+function getDraftPath(filePath) {
+  return path.join(getDataDir('drafts'), `${hashFilePath(filePath)}.json`);
+}
+
+function extractPdfArgs(argv) {
+  return argv
+    .slice(1)
+    .filter((arg) => typeof arg === 'string' && arg.toLowerCase().endsWith('.pdf') && fs.existsSync(arg))
+    .map((arg) => path.resolve(arg));
+}
+
+function hexToRgb(hex) {
+  const clean = (hex || '#000000').replace('#', '');
+  const num = parseInt(clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean, 16);
+  const r = ((num >> 16) & 255) / 255;
+  const g = ((num >> 8) & 255) / 255;
+  const b = (num & 255) / 255;
+  return rgb(r, g, b);
+}
+
+// Convert normalized top-left page coords (0..1) into PDF user space coords
+function normToPdfPoint(nx, ny, page) {
+  const { width, height } = page.getSize();
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+  if (rot === 90) {
+    return { x: ny * width, y: nx * height };
+  }
+  if (rot === 180) {
+    return { x: (1 - nx) * width, y: ny * height };
+  }
+  if (rot === 270) {
+    return { x: (1 - ny) * width, y: (1 - nx) * height };
+  }
+  return { x: nx * width, y: (1 - ny) * height };
+}
+
+function createWindow({ detachedTab = null, x = undefined, y = undefined } = {}) {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    x,
+    y,
+    minWidth: 760,
+    minHeight: 500,
+    frame: false,
+    title: 'Exception PDF',
+    backgroundColor: '#1f1f1f',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  windows.add(win);
+  windowStateMap.set(win, { allowClose: false, detachedTab });
+  lastFocusedWindow = win;
+
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  win.once('ready-to-show', () => {
+    win.show();
+    win.focus();
+  });
+
+  win.on('focus', () => {
+    lastFocusedWindow = win;
+  });
+
+  win.on('maximize', () => {
+    win.webContents.send('window-maximized-changed', true);
+  });
+  win.on('unmaximize', () => {
+    win.webContents.send('window-maximized-changed', false);
+  });
+  win.on('close', (e) => {
+    const st = windowStateMap.get(win);
+    if (!st?.allowClose) {
+      e.preventDefault();
+      win.webContents.send('request-close-check');
+    }
+  });
+  win.on('closed', () => {
+    windows.delete(win);
+    if (lastFocusedWindow === win) {
+      lastFocusedWindow = getTargetWindow();
+    }
+  });
+  return win;
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, commandLine) => {
+    const target = getTargetWindow();
+    if (target) {
+      if (target.isMinimized()) target.restore();
+      target.focus();
+      const files = extractPdfArgs(commandLine);
+      if (files.length > 0) {
+        target.webContents.send('open-external-files', files);
+      }
+    } else {
+      createWindow();
+    }
+  });
+
+  app.whenReady().then(() => {
+    startAudioWorker(); // pre-warm mixer worker so first click is instant!
+    createWindow();
+    app.on('activate', () => {
+      if (windows.size === 0) createWindow();
+    });
+  });
+}
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// Window controls (per-sender window so multiple windows work independently!)
+ipcMain.on('win-minimize', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize());
+ipcMain.on('win-maximize', (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w) return;
+  if (w.isMaximized()) w.unmaximize();
+  else w.maximize();
+});
+ipcMain.on('win-close', (e) => BrowserWindow.fromWebContents(e.sender)?.close());
+ipcMain.on('win-force-close', (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w) return;
+  const st = windowStateMap.get(w);
+  if (st) st.allowClose = true;
+  w.close();
+});
+ipcMain.handle('win-is-maximized', (e) => !!BrowserWindow.fromWebContents(e.sender)?.isMaximized());
+
+ipcMain.handle('detach-tab', (_e, payload) => {
+  const x = typeof payload?.screenX === 'number' ? Math.max(0, Math.round(payload.screenX - 120)) : undefined;
+  const y = typeof payload?.screenY === 'number' ? Math.max(0, Math.round(payload.screenY - 24)) : undefined;
+  createWindow({ detachedTab: payload, x, y });
+  return true;
+});
+
+ipcMain.handle('get-detached-tab', (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w) return null;
+  const st = windowStateMap.get(w);
+  const dt = st?.detachedTab || null;
+  if (st) st.detachedTab = null;
+  return dt;
+});
+
+ipcMain.handle('save-draft', (_event, { filePath, annotations, pagePlan }) => {
+  try {
+    if (!filePath) return false;
+    fs.writeFileSync(getDraftPath(filePath), JSON.stringify({ annotations, pagePlan, savedAt: Date.now() }), 'utf8');
+    return true;
+  } catch (err) {
+    console.error('Failed to save draft:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('clear-draft', (_event, filePath) => {
+  try {
+    if (!filePath) return false;
+    const p = getDraftPath(filePath);
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle('get-initial-files', () => extractPdfArgs(process.argv));
+
+ipcMain.handle('load-config', () => {
+  try {
+    const p = getConfigPath();
+    if (fs.existsSync(p)) {
+      return JSON.parse(fs.readFileSync(p, 'utf8'));
+    }
+  } catch (err) {
+    console.error('Failed to load config:', err);
+  }
+  return null;
+});
+
+ipcMain.handle('save-config', (_event, config) => {
+  try {
+    fs.writeFileSync(getConfigPath(), JSON.stringify(config, null, 2), 'utf8');
+    return true;
+  } catch (err) {
+    console.error('Failed to save config:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('open-file-dialog', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender) || getTargetWindow();
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Open PDF',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
+  });
+  if (result.canceled || !result.filePaths.length) return [];
+  return result.filePaths;
+});
+
+ipcMain.handle('read-pdf-file', (_event, rawPath) => {
+  try {
+    let cleaned = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+    if (/^file:\/\//i.test(cleaned)) {
+      cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\/?/i, ''));
+      if (/^[a-zA-Z]:/.test(cleaned) === false && process.platform === 'win32') {
+        cleaned = cleaned.replace(/^\//, '');
+      }
+    }
+    const resolved = path.resolve(cleaned);
+    if (!fs.existsSync(resolved)) {
+      return { ok: false, error: `File not found: ${resolved}` };
+    }
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile()) {
+      return { ok: false, error: 'Path is not a file.' };
+    }
+
+    // Check if we have an unsaved session draft first
+    const draftPath = getDraftPath(resolved);
+    let isDraft = false;
+
+    // Check if we have a saved clean base PDF + editable annotations
+    const metaPath = getAnnotationMetaPath(resolved);
+    const basePath = getBasePdfPath(resolved);
+    let annotations = {};
+    let pagePlan = null;
+    let bytesBuffer;
+
+    if (fs.existsSync(metaPath) && fs.existsSync(basePath)) {
+      try {
+        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        const currentStatMtime = stat.mtimeMs;
+        // If user hasn't externally modified the PDF since our last save, load clean base + editable strokes
+        if (meta && Math.abs((meta.savedMtimeMs || 0) - currentStatMtime) < 2000) {
+          bytesBuffer = fs.readFileSync(basePath);
+          annotations = meta.annotations || {};
+          pagePlan = Array.isArray(meta.pagePlan) ? meta.pagePlan : null;
+        } else {
+          bytesBuffer = fs.readFileSync(resolved);
+        }
+      } catch {
+        bytesBuffer = fs.readFileSync(resolved);
+      }
+    } else {
+      bytesBuffer = fs.readFileSync(resolved);
+    }
+
+    if (fs.existsSync(draftPath)) {
+      try {
+        const draft = JSON.parse(fs.readFileSync(draftPath, 'utf8'));
+        if (draft) {
+          annotations = draft.annotations || annotations;
+          if (Array.isArray(draft.pagePlan)) pagePlan = draft.pagePlan;
+          isDraft = true;
+        }
+      } catch {
+        // Ignore broken draft
+      }
+    }
+
+    return {
+      ok: true,
+      path: resolved,
+      name: path.basename(resolved),
+      bytes: new Uint8Array(bytesBuffer),
+      annotations,
+      pagePlan,
+      isDraft
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.handle('save-pdf-file', async (e, payload) => {
+  try {
+    const win = BrowserWindow.fromWebContents(e.sender) || getTargetWindow();
+    const { filePath, saveAs, annotations, pagePlan, defaultName } = payload;
+    const isNewNotebook = !filePath || !fs.existsSync(filePath);
+
+    let targetPath = filePath;
+    if (saveAs || isNewNotebook) {
+      const res = await dialog.showSaveDialog(win, {
+        title: isNewNotebook ? 'Save Notebook as PDF' : 'Save PDF As',
+        defaultPath: filePath || defaultName || 'Untitled Notebook.pdf',
+        filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
+      });
+      if (res.canceled || !res.filePath) {
+        return { ok: false, canceled: true };
+      }
+      targetPath = res.filePath;
+    }
+
+    let srcDoc = null;
+    let srcCount = 0;
+
+    if (!isNewNotebook) {
+      const basePath = getBasePdfPath(filePath);
+      const metaPath = getAnnotationMetaPath(filePath);
+
+      // Determine source clean bytes
+      let sourceBytes;
+      if (fs.existsSync(basePath) && fs.existsSync(metaPath)) {
+        try {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          const curMtime = fs.statSync(filePath).mtimeMs;
+          if (Math.abs((meta.savedMtimeMs || 0) - curMtime) < 2000) {
+            sourceBytes = fs.readFileSync(basePath);
+          }
+        } catch {
+          sourceBytes = null;
+        }
+      }
+      if (!sourceBytes) {
+        sourceBytes = fs.readFileSync(filePath);
+        fs.writeFileSync(getBasePdfPath(targetPath), sourceBytes);
+      } else if (targetPath !== filePath) {
+        fs.writeFileSync(getBasePdfPath(targetPath), sourceBytes);
+      }
+
+      srcDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+      srcCount = srcDoc.getPageCount();
+    }
+
+    const outDoc = await PDFDocument.create();
+    const font = await outDoc.embedFont(StandardFonts.Helvetica);
+
+    const plan = Array.isArray(pagePlan) && pagePlan.length > 0
+      ? pagePlan
+      : Array.from({ length: srcCount }, (_, i) => ({ type: 'pdf', key: `pdf:${i + 1}`, pdfPageIndex: i }));
+
+    const annMap = annotations || {};
+    const imageCache = new Map();
+
+    for (let i = 0; i < plan.length; i++) {
+      const item = plan[i];
+      let page;
+      if (item.type === 'pdf' && srcDoc) {
+        const srcIdx = item.pdfPageIndex ?? 0;
+        if (srcIdx < 0 || srcIdx >= srcCount) continue;
+        const [copied] = await outDoc.copyPages(srcDoc, [srcIdx]);
+        page = outDoc.addPage(copied);
+      } else {
+        const w = item.width || 612;
+        const h = item.height || 792;
+        page = outDoc.addPage([w, h]);
+        page.drawRectangle({ x: 0, y: 0, width: w, height: h, color: rgb(1, 1, 1) });
+
+        // Draw subtle ruled lines or grid for note pages
+        if (item.template === 'lined') {
+          const step = 28;
+          for (let y = h - 42; y >= 28; y -= step) {
+            page.drawLine({
+              start: { x: 36, y },
+              end: { x: w - 36, y },
+              thickness: 0.7,
+              color: rgb(0.84, 0.88, 0.94)
+            });
+          }
+        } else if (item.template === 'grid') {
+          const step = 24;
+          for (let x = step; x < w; x += step) {
+            page.drawLine({
+              start: { x, y: 0 },
+              end: { x, y: h },
+              thickness: 0.5,
+              color: rgb(0.87, 0.9, 0.94)
+            });
+          }
+          for (let y = step; y < h; y += step) {
+            page.drawLine({
+              start: { x: 0, y },
+              end: { x: w, y },
+              thickness: 0.5,
+              color: rgb(0.87, 0.9, 0.94)
+            });
+          }
+        }
+
+        // Embed snipped images placed on this note page
+        const images = Array.isArray(item.images) ? item.images : [];
+        for (const img of images) {
+          if (!img.dataUrl) continue;
+          try {
+            let embedded = imageCache.get(img.dataUrl);
+            if (!embedded) {
+              const base64 = img.dataUrl.split(',')[1];
+              const bytes = Buffer.from(base64, 'base64');
+              if (img.dataUrl.startsWith('data:image/jpeg')) {
+                embedded = await outDoc.embedJpg(bytes);
+              } else {
+                embedded = await outDoc.embedPng(bytes);
+              }
+              imageCache.set(img.dataUrl, embedded);
+            }
+            const drawW = (img.w || 0.5) * w;
+            const drawH = (img.h || 0.3) * h;
+            const drawX = (img.x || 0.05) * w;
+            const drawY = h - ((img.y || 0.05) * h) - drawH;
+            page.drawImage(embedded, { x: drawX, y: drawY, width: drawW, height: drawH });
+          } catch (imgErr) {
+            console.error('Failed to embed snip image:', imgErr);
+          }
+        }
+      }
+
+      const pageKey = item.key || (item.type === 'pdf' ? `pdf:${(item.pdfPageIndex ?? 0) + 1}` : null);
+      const pageItems = (pageKey && annMap[pageKey]) || annMap[String(i + 1)];
+      if (!pageItems) continue;
+
+      const { width: pageW } = page.getSize();
+      const rot = ((page.getRotation().angle % 360) + 360) % 360;
+
+      // Draw strokes (pen & highlighter)
+      const strokes = Array.isArray(pageItems?.strokes) ? pageItems.strokes : [];
+      for (const s of strokes) {
+        if (!s.points || s.points.length < 1) continue;
+        const color = hexToRgb(s.color);
+        const isHl = s.tool === 'highlighter';
+        const opacity = isHl ? (s.opacity ?? 0.35) : 1;
+        const thickness = Math.max(1, (s.widthNorm || 0.003) * pageW);
+
+        if (s.points.length === 1) {
+          const p = normToPdfPoint(s.points[0].x, s.points[0].y, page);
+          page.drawCircle({ x: p.x, y: p.y, size: thickness / 2, color, opacity });
+        } else {
+          for (let j = 1; j < s.points.length; j++) {
+            const p1 = normToPdfPoint(s.points[j - 1].x, s.points[j - 1].y, page);
+            const p2 = normToPdfPoint(s.points[j].x, s.points[j].y, page);
+            page.drawLine({ start: p1, end: p2, thickness, color, opacity });
+          }
+        }
+      }
+
+      // Draw text annotations
+      const texts = Array.isArray(pageItems?.texts) ? pageItems.texts : [];
+      for (const t of texts) {
+        if (!t.text || !t.text.trim()) continue;
+        const fontSize = Math.max(8, (t.fontSizeNorm || 0.022) * pageW);
+        const color = hexToRgb(t.color || '#111111');
+        const lines = t.text.split('\n');
+        const lineHeight = fontSize * 1.25;
+        const startPt = normToPdfPoint(t.x, t.y, page);
+
+        lines.forEach((line, idx) => {
+          const yOffset = (idx + 0.9) * lineHeight;
+          const x = rot === 90 ? startPt.x + yOffset : rot === 270 ? startPt.x - yOffset : startPt.x;
+          const y = rot === 180 ? startPt.y + yOffset : (rot === 0 ? startPt.y - yOffset : startPt.y);
+          try {
+            page.drawText(line, {
+              x,
+              y,
+              size: fontSize,
+              font,
+              color,
+              rotate: rot ? degrees(rot) : undefined
+            });
+          } catch {
+            // Skip unsupported glyphs gracefully for StandardFonts
+          }
+        });
+      }
+    }
+
+    const outBytes = await outDoc.save();
+    fs.writeFileSync(targetPath, outBytes);
+
+    const savedMtimeMs = fs.statSync(targetPath).mtimeMs;
+    fs.writeFileSync(
+      getAnnotationMetaPath(targetPath),
+      JSON.stringify({ savedMtimeMs, annotations: annMap, pagePlan: plan }),
+      'utf8'
+    );
+
+    const savedDraft = getDraftPath(targetPath);
+    if (fs.existsSync(savedDraft)) fs.unlinkSync(savedDraft);
+    if (targetPath !== filePath) {
+      const oldDraft = getDraftPath(filePath);
+      if (fs.existsSync(oldDraft)) fs.unlinkSync(oldDraft);
+    }
+
+    return {
+      ok: true,
+      path: targetPath,
+      name: path.basename(targetPath)
+    };
+  } catch (err) {
+    console.error('Save error:', err);
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.on('reveal-in-explorer', (_event, filePath) => {
+  if (filePath && fs.existsSync(filePath)) {
+    shell.showItemInFolder(filePath);
+  }
+});
+
+ipcMain.on('copy-text', (_event, text) => {
+  clipboard.writeText(String(text || ''));
+});
+
+ipcMain.handle('copy-image-dataurl', (_event, dataUrl) => {
+  try {
+    const img = nativeImage.createFromDataURL(String(dataUrl || ''));
+    if (img.isEmpty()) return false;
+    clipboard.writeImage(img);
+    return true;
+  } catch (err) {
+    console.error('copy-image-dataurl error:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('read-clipboard-image', () => {
+  try {
+    const img = clipboard.readImage();
+    if (!img || img.isEmpty()) return null;
+    const size = img.getSize();
+    return { dataUrl: img.toDataURL(), width: size.width, height: size.height };
+  } catch {
+    return null;
+  }
+});
+
+// ===== Persistent Audio Mixer & Now Playing Worker (instant ~5ms IPC!) =====
+let audioWorker = null;
+let audioWorkerReady = false;
+let audioStdoutBuf = '';
+let audioNextId = 1;
+const audioPending = new Map();
+
+function startAudioWorker() {
+  if (audioWorker && !audioWorker.killed) return;
+  const scriptPath = path.join(__dirname, 'audio-mixer.ps1');
+  audioWorkerReady = false;
+  audioStdoutBuf = '';
+
+  audioWorker = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
+  );
+
+  audioWorker.stdout.setEncoding('utf8');
+  audioWorker.stdout.on('data', (chunk) => {
+    audioStdoutBuf += chunk;
+    const lines = audioStdoutBuf.split(/\r?\n/);
+    audioStdoutBuf = lines.pop() || '';
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (line === 'READY') {
+        audioWorkerReady = true;
+        // Flush any queued requests that arrived before READY
+        for (const [id, entry] of audioPending.entries()) {
+          if (!entry.sent) {
+            entry.sent = true;
+            audioWorker.stdin.write(JSON.stringify(entry.req) + '\n');
+          }
+        }
+        continue;
+      }
+      try {
+        const msg = JSON.parse(line);
+        const entry = audioPending.get(msg.id);
+        if (entry) {
+          audioPending.delete(msg.id);
+          clearTimeout(entry.timer);
+          entry.resolve(msg.ok ? msg.result : null);
+        }
+      } catch {
+        // ignore non-JSON line
+      }
+    }
+  });
+
+  audioWorker.on('exit', () => {
+    audioWorker = null;
+    audioWorkerReady = false;
+    for (const entry of audioPending.values()) {
+      clearTimeout(entry.timer);
+      entry.resolve(null);
+    }
+    audioPending.clear();
+  });
+}
+
+function sendAudioReq(payload) {
+  startAudioWorker();
+  return new Promise((resolve) => {
+    const id = audioNextId++;
+    const req = { id, ...payload };
+    const timer = setTimeout(() => {
+      audioPending.delete(id);
+      resolve(null);
+    }, 5000);
+    const entry = { req, resolve, timer, sent: false };
+    audioPending.set(id, entry);
+    if (audioWorkerReady && audioWorker?.stdin?.writable) {
+      entry.sent = true;
+      audioWorker.stdin.write(JSON.stringify(req) + '\n');
+    }
+  });
+}
+
+app.on('will-quit', () => {
+  try { audioWorker?.kill(); } catch {}
+});
+
+ipcMain.handle('audio-list-sessions', async () => {
+  const data = await sendAudioReq({ action: 'list' });
+  if (!data) return { sessions: [], nowPlaying: null };
+  const rawList = Array.isArray(data.sessions) ? data.sessions : [];
+  // Deduplicate by app name, preferring active playing (State === 1) session
+  const byName = new Map();
+  for (const s of rawList) {
+    const k = String(s.Name || '').toLowerCase();
+    const prev = byName.get(k);
+    if (!prev || (s.State === 1 && prev.State !== 1)) {
+      byName.set(k, s);
+    }
+  }
+  const sessions = Array.from(byName.values());
+  sessions.sort((a, b) => (b.State === 1 ? 1 : 0) - (a.State === 1 ? 1 : 0));
+  return { sessions, nowPlaying: data.nowPlaying || null };
+});
+
+ipcMain.handle('audio-set-volume', async (_e, { pid, volume }) => {
+  return !!(await sendAudioReq({ action: 'volume', pid, volume }));
+});
+
+ipcMain.handle('audio-set-mute', async (_e, { pid, muted }) => {
+  return !!(await sendAudioReq({ action: 'mute', pid, muted }));
+});
+
+ipcMain.handle('audio-media-action', async (_e, { cmd, position }) => {
+  return !!(await sendAudioReq({ action: 'media', cmd, position: position || 0 }));
+});
+
+ipcMain.on('open-windows-mixer', () => {
+  shell.openExternal('ms-settings:apps-volume');
+});

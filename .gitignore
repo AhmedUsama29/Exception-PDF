@@ -1,0 +1,8 @@
+node_modules/
+*.lnk
+*.log
+*.zip
+.DS_Store
+Thumbs.db
+InkPDF.vbs
+AhmedPDF.vbs

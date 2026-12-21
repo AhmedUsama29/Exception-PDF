@@ -1,0 +1,17 @@
+{
+  "name": "exception-pdf",
+  "productName": "Exception PDF",
+  "version": "1.0.0",
+  "description": "Exception PDF — Lightweight Edge-inspired PDF Reader & Notebook built for Wacom & studying",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}
