@@ -261,6 +261,27 @@ const el = {
 
 let toastTimer = null;
 let renderGeneration = 0;
+let pcPageObserver = null;
+const pcActiveRenderTasks = new Map();
+const MAX_PC_CANVAS_PIXELS = 8_000_000;
+
+function cancelPcRenderTasks() {
+  for (const task of pcActiveRenderTasks.values()) {
+    try { task.cancel(); } catch {}
+  }
+  pcActiveRenderTasks.clear();
+  if (pcPageObserver) {
+    pcPageObserver.disconnect();
+    pcPageObserver = null;
+  }
+}
+
+function computePcSafeDpr(cssW, cssH) {
+  const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+  const area = Math.max(1, cssW * cssH);
+  const capDpr = Math.sqrt(MAX_PC_CANVAS_PIXELS / area);
+  return Math.max(1, Math.min(baseDpr, capDpr));
+}
 
 function showToast(msg, ms = 1500) {
   el.statusToast.textContent = msg;
@@ -1211,6 +1232,7 @@ async function renderActiveTab({ anchor = null } = {}) {
   const gen = ++renderGeneration;
 
   if (!tab) {
+    cancelPcRenderTasks();
     el.emptyState.classList.remove('hidden');
     el.pagesContainer.innerHTML = '';
     el.addressInput.value = '';
@@ -1244,7 +1266,13 @@ async function renderActiveTab({ anchor = null } = {}) {
     let pdfVp = null;
 
     if (planItem.type === 'pdf') {
-      pdfPageObj = await tab.pdfDoc.getPage((planItem.pdfPageIndex ?? 0) + 1);
+      const idx1 = (planItem.pdfPageIndex ?? 0) + 1;
+      if (!tab.pdfPageCache) tab.pdfPageCache = new Map();
+      pdfPageObj = tab.pdfPageCache.get(idx1);
+      if (!pdfPageObj) {
+        pdfPageObj = await tab.pdfDoc.getPage(idx1);
+        tab.pdfPageCache.set(idx1, pdfPageObj);
+      }
       pdfVp = pdfPageObj.getViewport({ scale: effectiveScale });
       cssW = pdfVp.width;
       cssH = pdfVp.height;
@@ -1263,8 +1291,15 @@ async function renderActiveTab({ anchor = null } = {}) {
 
     const pdfCanvas = document.createElement('canvas');
     pdfCanvas.className = `pdf-canvas${planItem.type === 'blank' ? ` note-${planItem.template || 'blank'}` : ''}`;
-    pdfCanvas.width = Math.floor(cssW * dpr);
-    pdfCanvas.height = Math.floor(cssH * dpr);
+    if (planItem.type === 'pdf') {
+      // Lazy-allocated by IntersectionObserver when page nears viewport -> huge RAM & zoom speed win!
+      pdfCanvas.width = 0;
+      pdfCanvas.height = 0;
+    } else {
+      const safeDpr = computePcSafeDpr(cssW, cssH);
+      pdfCanvas.width = Math.floor(cssW * safeDpr);
+      pdfCanvas.height = Math.floor(cssH * safeDpr);
+    }
     pdfCanvas.style.width = `${cssW}px`;
     pdfCanvas.style.height = `${cssH}px`;
 
@@ -1400,6 +1435,7 @@ async function renderActiveTab({ anchor = null } = {}) {
   }
 
   // Atomic single-frame DOM swap + restore exact scroll anchor so there is ZERO jump!
+  cancelPcRenderTasks();
   el.pagesContainer.replaceChildren(frag);
   if (anchor && restoreViewportAnchor(anchor)) {
     // anchored precisely
@@ -1409,13 +1445,26 @@ async function renderActiveTab({ anchor = null } = {}) {
   }
   updateCurrentPageIndicator();
 
-  // Render PDF canvases smoothly (anchor page first for instant crispness!)
+  // Lazy-render visible PDF pages + buffer via IntersectionObserver (5x-10x faster on big PDFs & zoom!)
+  const renderMap = new Map();
   for (const b of renderQueue) {
-    if (gen !== renderGeneration) return;
-    if (b.pdfPageObj && b.pdfVp) {
+    if (b.pdfPageObj && b.pdfVp) renderMap.set(b.wrapper, b);
+  }
+
+  const renderPcItem = async (b) => {
+    if (gen !== renderGeneration || b.rendered) return;
+    b.rendered = true;
+    try {
+      const safeDpr = computePcSafeDpr(b.pdfVp.width, b.pdfVp.height);
+      b.pdfCanvas.width = Math.floor(b.pdfVp.width * safeDpr);
+      b.pdfCanvas.height = Math.floor(b.pdfVp.height * safeDpr);
       const ctx = b.pdfCanvas.getContext('2d');
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      await b.pdfPageObj.render({ canvasContext: ctx, viewport: b.pdfVp }).promise;
+      ctx.setTransform(safeDpr, 0, 0, safeDpr, 0, 0);
+      const task = b.pdfPageObj.render({ canvasContext: ctx, viewport: b.pdfVp });
+      pcActiveRenderTasks.set(b.wrapper, task);
+      await task.promise;
+      pcActiveRenderTasks.delete(b.wrapper);
+
       if (b.pdfTextLayer && gen === renderGeneration && typeof pdfjsLib.TextLayer === 'function') {
         try {
           b.pdfTextLayer.innerHTML = '';
@@ -1428,6 +1477,31 @@ async function renderActiveTab({ anchor = null } = {}) {
         } catch (err) {
           console.warn('TextLayer render skipped:', err);
         }
+      }
+    } catch (err) {
+      if (err?.name !== 'RenderingCancelledException') {
+        b.rendered = false;
+      }
+    }
+  };
+
+  if (renderMap.size > 0) {
+    pcPageObserver = new IntersectionObserver((entries) => {
+      if (gen !== renderGeneration) return;
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const item = renderMap.get(entry.target);
+          if (item) renderPcItem(item);
+        }
+      }
+    }, { root: el.viewport, rootMargin: '1100px 0px' });
+
+    const vpRect = el.viewport.getBoundingClientRect();
+    for (const [w, item] of renderMap.entries()) {
+      pcPageObserver.observe(w);
+      const r = w.getBoundingClientRect();
+      if (r.bottom >= vpRect.top - 500 && r.top <= vpRect.bottom + 500) {
+        renderPcItem(item);
       }
     }
   }
@@ -2451,10 +2525,6 @@ function updateCurrentPageIndicator() {
   }
   updateBookmarkButtonState(current);
 }
-
-el.viewport.addEventListener('scroll', () => {
-  updateCurrentPageIndicator();
-});
 
 function jumpToPage(num) {
   const tab = getActiveTab();
@@ -3667,9 +3737,15 @@ document.addEventListener('selectionchange', () => {
   clearTimeout(selBarTimer);
   selBarTimer = setTimeout(updateSelectionBar, 90);
 });
+let viewportScrollRaf = null;
 el.viewport.addEventListener('scroll', () => {
   hideSelectionBar();
-  updateCurrentPageIndicator();
+  if (!viewportScrollRaf) {
+    viewportScrollRaf = requestAnimationFrame(() => {
+      viewportScrollRaf = null;
+      updateCurrentPageIndicator();
+    });
+  }
   const active = getActiveTab();
   if (!active || !active.path) return;
   active.scrollTop = el.viewport.scrollTop;

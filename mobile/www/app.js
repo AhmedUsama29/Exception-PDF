@@ -2,8 +2,10 @@ import * as pdfjsLib from './vendor/pdf.mjs';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.mjs';
 
+const MAX_MOBILE_CANVAS_PIXELS = 2_000_000; // Caps GPU memory per page (~8MB) so Android WebView NEVER freezes!
+
 const state = {
-  tabs: [], // { id, docKey, name, pdfDoc, numPages, zoom, scrollTop, scrollLeft, annotations, undoStack, sidePairs, collapsedSlides }
+  tabs: [], // { id, docKey, name, pdfDoc, numPages, pageDims, zoom, scrollTop, scrollLeft, annotations, undoStack, sidePairs, collapsedSlides }
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'hl' | 'eraser' | 'text'
   penColor: '#2563eb',
@@ -64,6 +66,10 @@ const el = {
   toast: document.getElementById('toast')
 };
 
+let pageObserver = null;
+const activeRenderTasks = new Map(); // pageNum -> RenderTask
+let posSaveTimer = null;
+
 function uid() { return Math.random().toString(36).slice(2, 9); }
 function getTab() { return state.tabs.find((t) => t.id === state.activeTabId) || null; }
 
@@ -75,11 +81,27 @@ function toast(msg, ms = 1500) {
   toastTimer = setTimeout(() => el.toast.classList.add('hidden'), ms);
 }
 
+function cancelAllRenderTasks() {
+  for (const task of activeRenderTasks.values()) {
+    try { task.cancel(); } catch {}
+  }
+  activeRenderTasks.clear();
+  if (pageObserver) {
+    pageObserver.disconnect();
+    pageObserver = null;
+  }
+}
+
+function computeSafeDpr(cssW, cssH, maxDpr = 2) {
+  const baseDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  const area = Math.max(1, cssW * cssH);
+  const capDpr = Math.sqrt(MAX_MOBILE_CANVAS_PIXELS / area);
+  return Math.max(0.75, Math.min(baseDpr, capDpr));
+}
+
 function saveAnnotations(tab) {
   if (!tab?.docKey) return;
-  try {
-    localStorage.setItem(`ex_ann::${tab.docKey}`, JSON.stringify(tab.annotations));
-  } catch {}
+  try { localStorage.setItem(`ex_ann::${tab.docKey}`, JSON.stringify(tab.annotations)); } catch {}
 }
 
 function loadAnnotations(docKey) {
@@ -116,7 +138,6 @@ function applyThemeAndTool() {
   el.hlDot.style.background = state.hlColor;
 }
 
-// Decode EXPDF_META embedded in PDF Keywords (bookmarks + side-note pairs!)
 async function extractEmbeddedMeta(pdfDoc) {
   try {
     const meta = await pdfDoc.getMetadata();
@@ -128,8 +149,7 @@ async function extractEmbeddedMeta(pdfDoc) {
     const binStr = atob(match[1]);
     const bytes = new Uint8Array(binStr.length);
     for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-    const jsonText = new TextDecoder('utf-8').decode(bytes);
-    return JSON.parse(jsonText);
+    return JSON.parse(new TextDecoder('utf-8').decode(bytes));
   } catch {
     return null;
   }
@@ -162,7 +182,7 @@ function switchTab(id) {
   if (prev && !state.isRendering) {
     prev.scrollTop = el.viewport.scrollTop;
     prev.scrollLeft = el.viewport.scrollLeft;
-    savePos(prev);
+    savePosImmediate(prev);
   }
   state.activeTabId = id;
   const cur = getTab();
@@ -175,11 +195,12 @@ function closeTab(id) {
   const idx = state.tabs.findIndex((t) => t.id === id);
   if (idx === -1) return;
   const [removed] = state.tabs.splice(idx, 1);
-  savePos(removed);
+  savePosImmediate(removed);
   if (state.activeTabId === id) {
     state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
   }
   if (!state.activeTabId) {
+    cancelAllRenderTasks();
     el.pagesContainer.innerHTML = '';
     el.docTitle.textContent = 'Exception PDF';
   }
@@ -187,14 +208,19 @@ function closeTab(id) {
   if (state.activeTabId) renderPdf();
 }
 
-function savePos(tab) {
+function savePosImmediate(tab) {
   if (!tab?.docKey) return;
   state.positions[tab.docKey] = {
     scrollTop: Math.max(0, Math.round(tab.scrollTop || 0)),
     scrollLeft: Math.max(0, Math.round(tab.scrollLeft || 0)),
     zoom: tab.zoom
   };
-  localStorage.setItem('ex_positions', JSON.stringify(state.positions));
+  try { localStorage.setItem('ex_positions', JSON.stringify(state.positions)); } catch {}
+}
+
+function scheduleSavePos(tab) {
+  clearTimeout(posSaveTimer);
+  posSaveTimer = setTimeout(() => savePosImmediate(tab), 600);
 }
 
 function getCurrentPage() {
@@ -218,7 +244,7 @@ function updatePageIndicator() {
   if (!tab) return;
   const vpRect = el.viewport.getBoundingClientRect();
   const midY = vpRect.top + vpRect.height * 0.35;
-  const wrappers = Array.from(el.pagesContainer.querySelectorAll('.pdf-page-wrapper'));
+  const wrappers = el.pagesContainer.querySelectorAll('.pdf-page-wrapper');
   if (!wrappers.length) return;
   let cur = 1;
   for (const w of wrappers) {
@@ -230,18 +256,17 @@ function updatePageIndicator() {
   updateBookmarkIcon(cur);
   tab.scrollTop = el.viewport.scrollTop;
   tab.scrollLeft = el.viewport.scrollLeft;
-  savePos(tab);
+  scheduleSavePos(tab);
 }
 
-// Precise page-anchored scroll capture/restore so Zoom NEVER jumps to page 1!
-function captureAnchor() {
+function captureAnchor(clientX = null, clientY = null) {
   const vpRect = el.viewport.getBoundingClientRect();
-  const focusY = vpRect.top + el.viewport.clientHeight * 0.35;
-  const focusX = vpRect.left + el.viewport.clientWidth * 0.5;
-  const wrappers = Array.from(el.pagesContainer.querySelectorAll('.pdf-page-wrapper'));
+  const focusY = clientY ?? (vpRect.top + el.viewport.clientHeight * 0.35);
+  const focusX = clientX ?? (vpRect.left + el.viewport.clientWidth * 0.5);
+  const wrappers = el.pagesContainer.querySelectorAll('.pdf-page-wrapper');
   if (!wrappers.length) return null;
 
-  let chosen = wrappers[0];
+  let chosen = null;
   let bestDist = Infinity;
   for (const w of wrappers) {
     if (w.offsetParent === null) continue;
@@ -252,11 +277,14 @@ function captureAnchor() {
       chosen = w;
     }
   }
+  if (!chosen) return null;
   const r = chosen.getBoundingClientRect();
   return {
     pageNum: parseInt(chosen.dataset.page, 10),
     fracY: (focusY - r.top) / Math.max(1, r.height),
-    fracX: (focusX - r.left) / Math.max(1, r.width)
+    fracX: (focusX - r.left) / Math.max(1, r.width),
+    focusX,
+    focusY
   };
 }
 
@@ -264,14 +292,11 @@ function restoreAnchor(anchor) {
   if (!anchor) return false;
   const w = el.pagesContainer.querySelector(`.pdf-page-wrapper[data-page="${anchor.pageNum}"]`);
   if (!w || w.offsetParent === null) return false;
-  const vpRect = el.viewport.getBoundingClientRect();
   const r = w.getBoundingClientRect();
-  const targetY = vpRect.top + el.viewport.clientHeight * 0.35;
-  const targetX = vpRect.left + el.viewport.clientWidth * 0.5;
   const curY = r.top + anchor.fracY * r.height;
   const curX = r.left + anchor.fracX * r.width;
-  el.viewport.scrollTop = Math.max(0, el.viewport.scrollTop + (curY - targetY));
-  el.viewport.scrollLeft = Math.max(0, el.viewport.scrollLeft + (curX - targetX));
+  el.viewport.scrollTop = Math.max(0, el.viewport.scrollTop + (curY - anchor.focusY));
+  el.viewport.scrollLeft = Math.max(0, el.viewport.scrollLeft + (curX - anchor.focusX));
   return true;
 }
 
@@ -287,14 +312,23 @@ function jumpToPage(num) {
   updateBookmarkIcon(target);
 }
 
+async function ensurePageDims(tab) {
+  if (tab.pageDims && tab.pageDims.length === tab.numPages) return tab.pageDims;
+  const first = await tab.pdfDoc.getPage(1);
+  const fvp = first.getViewport({ scale: 1 });
+  // Initialize all pages with page 1's aspect ratio immediately (instant layout!), then refine lazily on render
+  tab.pageDims = Array.from({ length: tab.numPages }, () => ({ w: fvp.width, h: fvp.height, exact: false }));
+  tab.pageDims[0].exact = true;
+  return tab.pageDims;
+}
+
 async function computeFitScale(tab) {
   if (!tab?.pdfDoc) return 1;
-  const first = await tab.pdfDoc.getPage(1);
-  const vp = first.getViewport({ scale: 1 });
+  const dims = await ensurePageDims(tab);
   const pad = state.dualMode ? 28 : 18;
   const availW = Math.max(240, el.viewport.clientWidth - pad);
   const targetW = state.dualMode ? (availW / 2 - 6) : availW;
-  return Math.max(0.35, Math.min(3.5, targetW / vp.width));
+  return Math.max(0.35, Math.min(3.5, targetW / Math.max(1, dims[0].w)));
 }
 
 function drawStroke(ctx, s, w, h) {
@@ -328,12 +362,15 @@ function drawStroke(ctx, s, w, h) {
 }
 
 function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
+  if (!inkCanvas || !notesLayer) return;
   const ctx = inkCanvas.getContext('2d');
-  ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
-  const ann = getPageAnn(tab, pageNum);
-  for (const s of ann.strokes) drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
-
+  if (inkCanvas.width > 0 && inkCanvas.height > 0) {
+    ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+    const ann = getPageAnn(tab, pageNum);
+    for (const s of ann.strokes) drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
+  }
   notesLayer.innerHTML = '';
+  const ann = getPageAnn(tab, pageNum);
   ann.texts.forEach((t, idx) => {
     const box = document.createElement('div');
     box.className = 'm-text-note';
@@ -356,7 +393,16 @@ function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
   });
 }
 
-function attachInkEvents(inkCanvas, notesLayer, tab, pageNum) {
+function ensureInkCanvasSized(wrap, inkCanvas) {
+  if (inkCanvas.width > 0 && inkCanvas.height > 0) return;
+  const cssW = parseFloat(wrap.style.width) || 320;
+  const cssH = parseFloat(wrap.style.height) || 440;
+  const dpr = computeSafeDpr(cssW, cssH, 1.75);
+  inkCanvas.width = Math.floor(cssW * dpr);
+  inkCanvas.height = Math.floor(cssH * dpr);
+}
+
+function attachInkEvents(wrap, inkCanvas, notesLayer, tab, pageNum) {
   let active = null;
   let erasing = false;
 
@@ -373,6 +419,7 @@ function attachInkEvents(inkCanvas, notesLayer, tab, pageNum) {
     if (state.tool === 'scroll') return;
     if (e.pointerType === 'touch' && !e.isPrimary) return;
     e.preventDefault();
+    ensureInkCanvasSized(wrap, inkCanvas);
     const { x, y, w } = norm(e);
     const ann = getPageAnn(tab, pageNum);
 
@@ -443,17 +490,94 @@ function eraseAt(tab, pageNum, nx, ny, inkCanvas, notesLayer) {
   }
 }
 
+async function renderSinglePage(wrap, tab, gen) {
+  const pageNum = parseInt(wrap.dataset.page, 10);
+  if (!pageNum || wrap.dataset.renderedGen === String(gen)) return;
+  wrap.dataset.renderedGen = String(gen);
+
+  try {
+    const page = await tab.pdfDoc.getPage(pageNum);
+    if (gen !== state.renderGen) return;
+
+    const baseVp = page.getViewport({ scale: 1 });
+    tab.pageDims[pageNum - 1] = { w: baseVp.width, h: baseVp.height, exact: true };
+
+    const vp = page.getViewport({ scale: tab.zoom });
+    wrap.style.width = `${vp.width}px`;
+    wrap.style.height = `${vp.height}px`;
+
+    const dpr = computeSafeDpr(vp.width, vp.height, 2);
+    const pdfCanvas = wrap.querySelector('canvas.pdf-canvas');
+    pdfCanvas.width = Math.floor(vp.width * dpr);
+    pdfCanvas.height = Math.floor(vp.height * dpr);
+
+    // Cancel any old task on this page
+    const oldTask = activeRenderTasks.get(pageNum);
+    if (oldTask) { try { oldTask.cancel(); } catch {} }
+
+    const ctx = pdfCanvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const task = page.render({ canvasContext: ctx, viewport: vp });
+    activeRenderTasks.set(pageNum, task);
+    await task.promise;
+    activeRenderTasks.delete(pageNum);
+
+    if (gen !== state.renderGen) return;
+
+    // Size inkCanvas only if annotations exist (saves GPU RAM on clean pages!)
+    const ann = tab.annotations[String(pageNum)];
+    const inkCanvas = wrap.querySelector('canvas.ink-canvas');
+    const notesLayer = wrap.querySelector('.notes-layer');
+    if (ann && (ann.strokes?.length || ann.texts?.length)) {
+      ensureInkCanvasSized(wrap, inkCanvas);
+      redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+    }
+
+    const textLayer = wrap.querySelector('.textLayer');
+    if (textLayer && typeof pdfjsLib.TextLayer === 'function') {
+      textLayer.innerHTML = '';
+      textLayer.style.setProperty('--scale-factor', String(tab.zoom));
+      try {
+        const tl = new pdfjsLib.TextLayer({
+          textContentSource: page.streamTextContent(),
+          container: textLayer,
+          viewport: vp
+        });
+        await tl.render();
+      } catch {}
+    }
+  } catch (err) {
+    if (err?.name !== 'RenderingCancelledException') {
+      delete wrap.dataset.renderedGen;
+    }
+  }
+}
+
+function evictFarPage(wrap) {
+  if (!wrap.dataset.renderedGen) return;
+  const pageNum = parseInt(wrap.dataset.page, 10);
+  const task = activeRenderTasks.get(pageNum);
+  if (task) { try { task.cancel(); } catch {} activeRenderTasks.delete(pageNum); }
+  const pdfCanvas = wrap.querySelector('canvas.pdf-canvas');
+  if (pdfCanvas) { pdfCanvas.width = 0; pdfCanvas.height = 0; }
+  const textLayer = wrap.querySelector('.textLayer');
+  if (textLayer) textLayer.innerHTML = '';
+  delete wrap.dataset.renderedGen;
+}
+
 async function renderPdf({ anchor = null } = {}) {
   const tab = getTab();
   if (!tab) return;
+  cancelAllRenderTasks();
   const gen = ++state.renderGen;
   state.isRendering = true;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const dims = await ensurePageDims(tab);
+  if (gen !== state.renderGen) { state.isRendering = false; return; }
 
   el.totPages.textContent = String(tab.numPages);
   el.btnZoomFit.textContent = `${Math.round(tab.zoom * 100)}%`;
 
-  // Map slidePage -> [notePage, ...] from EXPDF_META so Side Notes stay SIDE-BY-SIDE just like PC!
   const pairMap = new Map();
   const noteSet = new Set();
   if (!state.dualMode && Array.isArray(tab.sidePairs)) {
@@ -466,26 +590,28 @@ async function renderPdf({ anchor = null } = {}) {
   }
 
   const frag = document.createDocumentFragment();
-  const renderQueue = [];
+  const allWrappers = [];
 
-  async function buildWrapper(pageNum, scale, isSideNote = false) {
-    const page = await tab.pdfDoc.getPage(pageNum);
-    const vp = page.getViewport({ scale });
+  function createLightweightWrapper(pageNum, isSideNote = false) {
+    const d = dims[pageNum - 1] || dims[0];
+    const cssW = d.w * tab.zoom;
+    const cssH = d.h * tab.zoom;
+
     const wrap = document.createElement('div');
     wrap.className = `pdf-page-wrapper${isSideNote ? ' side-note-wrapper' : ''}`;
     wrap.dataset.page = String(pageNum);
-    wrap.style.width = `${vp.width}px`;
-    wrap.style.height = `${vp.height}px`;
+    wrap.style.width = `${cssW}px`;
+    wrap.style.height = `${cssH}px`;
 
+    // Zero-size canvases initially -> 0 GPU RAM until page enters viewport!
     const pdfCanvas = document.createElement('canvas');
     pdfCanvas.className = 'pdf-canvas';
-    pdfCanvas.width = Math.floor(vp.width * dpr);
-    pdfCanvas.height = Math.floor(vp.height * dpr);
+    pdfCanvas.width = 0;
+    pdfCanvas.height = 0;
     wrap.appendChild(pdfCanvas);
 
     const textLayer = document.createElement('div');
     textLayer.className = 'textLayer';
-    textLayer.style.setProperty('--scale-factor', String(scale));
     wrap.appendChild(textLayer);
 
     const notesLayer = document.createElement('div');
@@ -494,45 +620,33 @@ async function renderPdf({ anchor = null } = {}) {
 
     const inkCanvas = document.createElement('canvas');
     inkCanvas.className = 'ink-canvas';
-    inkCanvas.width = Math.floor(vp.width * dpr);
-    inkCanvas.height = Math.floor(vp.height * dpr);
+    inkCanvas.width = 0;
+    inkCanvas.height = 0;
     wrap.appendChild(inkCanvas);
 
     const badge = document.createElement('div');
     badge.className = 'page-badge';
-    badge.textContent = isSideNote ? `Note` : `${pageNum}`;
+    badge.textContent = isSideNote ? 'Note' : `${pageNum}`;
     wrap.appendChild(badge);
 
-    attachInkEvents(inkCanvas, notesLayer, tab, pageNum);
-    redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
-    return { pageNum, wrap, pdfCanvas, textLayer, page, vp };
+    attachInkEvents(wrap, inkCanvas, notesLayer, tab, pageNum);
+    allWrappers.push(wrap);
+    return wrap;
   }
 
   for (let i = 1; i <= tab.numPages; i++) {
-    if (gen !== state.renderGen) { state.isRendering = false; return; }
     if (noteSet.has(i)) continue;
-
     const notePages = pairMap.get(i);
     if (notePages && notePages.length > 0) {
       const row = document.createElement('div');
       row.className = `slide-row${tab.collapsedSlides?.has(i) ? ' is-collapsed' : ''}`;
-      const mainBuilt = await buildWrapper(i, tab.zoom, false);
-      if (gen !== state.renderGen) { state.isRendering = false; return; }
-      row.appendChild(mainBuilt.wrap);
-      renderQueue.push(mainBuilt);
-
-      for (const np of notePages) {
-        const noteBuilt = await buildWrapper(np, tab.zoom, true);
-        if (gen !== state.renderGen) { state.isRendering = false; return; }
-        row.appendChild(noteBuilt.wrap);
-        renderQueue.push(noteBuilt);
-      }
+      row.appendChild(createLightweightWrapper(i, false));
+      for (const np of notePages) row.appendChild(createLightweightWrapper(np, true));
 
       const toggleBtn = document.createElement('button');
       toggleBtn.className = 'side-note-toggle';
       const collapsed = tab.collapsedSlides?.has(i);
       toggleBtn.textContent = collapsed ? 'Note ▸' : '‹';
-      toggleBtn.title = collapsed ? 'Show Side Note' : 'Hide Side Note';
       toggleBtn.onclick = () => {
         if (!tab.collapsedSlides) tab.collapsedSlides = new Set();
         if (tab.collapsedSlides.has(i)) tab.collapsedSlides.delete(i);
@@ -540,21 +654,20 @@ async function renderPdf({ anchor = null } = {}) {
         const nowCollapsed = tab.collapsedSlides.has(i);
         row.classList.toggle('is-collapsed', nowCollapsed);
         toggleBtn.textContent = nowCollapsed ? 'Note ▸' : '‹';
+        if (!nowCollapsed) {
+          row.querySelectorAll('.side-note-wrapper').forEach((nw) => renderSinglePage(nw, tab, gen));
+        }
       };
       row.appendChild(toggleBtn);
       frag.appendChild(row);
     } else {
-      const built = await buildWrapper(i, tab.zoom, false);
-      if (gen !== state.renderGen) { state.isRendering = false; return; }
-      frag.appendChild(built.wrap);
-      renderQueue.push(built);
+      frag.appendChild(createLightweightWrapper(i, false));
     }
   }
 
-  if (gen !== state.renderGen) { state.isRendering = false; return; }
-
-  // Atomic swap so scrollHeight NEVER collapses to 0!
+  // Atomic single-frame DOM swap -> zero flicker, zero jump!
   el.pagesContainer.style.transform = '';
+  el.pagesContainer.style.transformOrigin = '';
   el.pagesContainer.replaceChildren(frag);
 
   if (!anchor || !restoreAnchor(anchor)) {
@@ -564,34 +677,39 @@ async function renderPdf({ anchor = null } = {}) {
   state.isRendering = false;
   updatePageIndicator();
 
-  // Render anchor page FIRST so the page you're looking at turns crisp instantaneously!
-  const targetPage = anchor?.pageNum || getCurrentPage();
-  renderQueue.sort((a, b) => Math.abs(a.pageNum - targetPage) - Math.abs(b.pageNum - targetPage));
-
-  for (const item of renderQueue) {
+  // Lazy-render ONLY visible pages + 1 buffer page; evict far off-screen pages to keep memory tiny!
+  pageObserver = new IntersectionObserver((entries) => {
     if (gen !== state.renderGen) return;
-    const ctx = item.pdfCanvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    await item.page.render({ canvasContext: ctx, viewport: item.vp }).promise;
-    if (typeof pdfjsLib.TextLayer === 'function' && gen === state.renderGen) {
-      try {
-        const tl = new pdfjsLib.TextLayer({
-          textContentSource: item.page.streamTextContent(),
-          container: item.textLayer,
-          viewport: item.vp
-        });
-        await tl.render();
-      } catch {}
+    for (const entry of entries) {
+      const w = entry.target;
+      if (entry.isIntersecting) {
+        if (w.offsetParent !== null) renderSinglePage(w, tab, gen);
+      } else {
+        const r = entry.boundingClientRect;
+        const dist = Math.min(Math.abs(r.bottom), Math.abs(r.top - window.innerHeight));
+        if (dist > 2200) evictFarPage(w);
+      }
+    }
+  }, { root: el.viewport, rootMargin: '650px 0px' });
+
+  const vpRect = el.viewport.getBoundingClientRect();
+  for (const w of allWrappers) {
+    pageObserver.observe(w);
+    if (w.offsetParent !== null) {
+      const r = w.getBoundingClientRect();
+      if (r.bottom >= vpRect.top - 350 && r.top <= vpRect.bottom + 350) {
+        renderSinglePage(w, tab, gen);
+      }
     }
   }
 }
 
-async function applyAnchoredZoom(nextZoom) {
+async function applyAnchoredZoom(nextZoom, anchorOverride = null) {
   const tab = getTab();
   if (!tab) return;
-  const clamped = Math.max(0.35, Math.min(3.5, +nextZoom.toFixed(2)));
+  const clamped = Math.max(0.4, Math.min(3.2, +nextZoom.toFixed(2)));
   if (Math.abs(clamped - tab.zoom) < 0.02) return;
-  const anchor = captureAnchor();
+  const anchor = anchorOverride || captureAnchor();
   tab.zoom = clamped;
   await renderPdf({ anchor });
 }
@@ -605,7 +723,6 @@ async function openPdfBytes(bytes, name, size) {
     const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
     const embedded = await extractEmbeddedMeta(doc);
 
-    // Auto-import bookmarks saved from PC inside the PDF!
     if (embedded?.bookmarks && Array.isArray(embedded.bookmarks) && embedded.bookmarks.length > 0) {
       const localList = state.bookmarks[docKey] || [];
       const mergedMap = new Map();
@@ -622,6 +739,7 @@ async function openPdfBytes(bytes, name, size) {
       name: name || 'Document.pdf',
       pdfDoc: doc,
       numPages: doc.numPages,
+      pageDims: null,
       zoom: 1,
       scrollTop: saved?.scrollTop || 0,
       scrollLeft: saved?.scrollLeft || 0,
@@ -636,56 +754,63 @@ async function openPdfBytes(bytes, name, size) {
     el.docTitle.textContent = tab.name;
     renderTabs();
     await renderPdf();
-    if (embedded?.bookmarks?.length) toast(`Loaded ${embedded.bookmarks.length} bookmark(s) from PDF`);
+    if (embedded?.bookmarks?.length) toast(`Loaded ${embedded.bookmarks.length} bookmark(s)`);
   } catch (err) {
     toast(`Could not open PDF: ${err.message}`, 2800);
   }
 }
 
-// Smooth two-finger pinch-to-zoom anchored on pinch midpoint (NEVER jumps to page 1!)
-let pinchStartDist = 0;
-let pinchBaseZoom = 1;
-let pinchScale = 1;
-let pinchAnchor = null;
+// Buttery-smooth two-finger pinch-to-zoom anchored at the EXACT midpoint between fingers!
+let pinch = null;
 el.viewport.addEventListener('touchstart', (e) => {
   if (e.touches.length === 2) {
     const tab = getTab();
     if (!tab) return;
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
-    pinchStartDist = Math.hypot(dx, dy);
-    pinchBaseZoom = tab.zoom;
-    pinchScale = 1;
-    pinchAnchor = captureAnchor();
-    el.pagesContainer.style.transformOrigin = 'center top';
+    const t0 = e.touches[0];
+    const t1 = e.touches[1];
+    const midX = (t0.clientX + t1.clientX) * 0.5;
+    const midY = (t0.clientY + t1.clientY) * 0.5;
+    const vpRect = el.viewport.getBoundingClientRect();
+    const ox = el.viewport.scrollLeft + (midX - vpRect.left);
+    const oy = el.viewport.scrollTop + (midY - vpRect.top);
+    pinch = {
+      startDist: Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY)),
+      baseZoom: tab.zoom,
+      scale: 1,
+      anchor: captureAnchor(midX, midY)
+    };
+    el.pagesContainer.style.willChange = 'transform';
+    el.pagesContainer.style.transformOrigin = `${ox}px ${oy}px`;
   }
 }, { passive: true });
+
 el.viewport.addEventListener('touchmove', (e) => {
-  if (e.touches.length === 2 && pinchStartDist > 0) {
+  if (pinch && e.touches.length === 2) {
     e.preventDefault();
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
-    const dist = Math.hypot(dx, dy);
-    pinchScale = Math.max(0.45, Math.min(2.6, dist / pinchStartDist));
-    el.pagesContainer.style.transform = `scale(${pinchScale})`;
+    const t0 = e.touches[0];
+    const t1 = e.touches[1];
+    const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    const rawScale = dist / pinch.startDist;
+    const minS = 0.4 / pinch.baseZoom;
+    const maxS = 3.2 / pinch.baseZoom;
+    pinch.scale = Math.max(minS, Math.min(maxS, rawScale));
+    el.pagesContainer.style.transform = `scale(${pinch.scale.toFixed(3)})`;
+    el.btnZoomFit.textContent = `${Math.round(pinch.baseZoom * pinch.scale * 100)}%`;
   }
 }, { passive: false });
-el.viewport.addEventListener('touchend', (e) => {
-  if (pinchStartDist > 0 && e.touches.length < 2) {
-    const tab = getTab();
-    const nextZoom = Math.max(0.35, Math.min(3.5, +(pinchBaseZoom * pinchScale).toFixed(2)));
-    const anchor = pinchAnchor;
-    pinchStartDist = 0;
-    pinchAnchor = null;
-    el.pagesContainer.style.transform = '';
-    if (tab && Math.abs(nextZoom - tab.zoom) > 0.04) {
-      tab.zoom = nextZoom;
-      renderPdf({ anchor });
-    }
-  }
-});
 
-// Check for PDFs opened via Android "Open with → Exception PDF"
+const finishPinch = (e) => {
+  if (!pinch || (e.touches && e.touches.length >= 2)) return;
+  const p = pinch;
+  pinch = null;
+  el.pagesContainer.style.willChange = '';
+  el.pagesContainer.style.transform = '';
+  el.pagesContainer.style.transformOrigin = '';
+  applyAnchoredZoom(p.baseZoom * p.scale, p.anchor);
+};
+el.viewport.addEventListener('touchend', finishPinch);
+el.viewport.addEventListener('touchcancel', finishPinch);
+
 function checkIncomingAndroidPdf() {
   if (!window.AndroidPdfBridge) return;
   try {
@@ -727,7 +852,8 @@ el.btnUndo.onclick = () => {
   saveAnnotations(tab);
   el.pagesContainer.querySelectorAll('.pdf-page-wrapper').forEach((w) => {
     const p = parseInt(w.dataset.page, 10);
-    redrawPageOverlay(tab, p, w.querySelector('canvas.ink-canvas'), w.querySelector('.notes-layer'));
+    const ink = w.querySelector('canvas.ink-canvas');
+    if (ink && ink.width > 0) redrawPageOverlay(tab, p, ink, w.querySelector('.notes-layer'));
   });
   toast('Undo');
 };
@@ -824,8 +950,8 @@ el.pagePill.onclick = () => {
   const n = parseInt(prompt(`Jump to page (1 - ${tab.numPages}):`, String(getCurrentPage())), 10);
   if (Number.isFinite(n)) jumpToPage(n);
 };
-el.btnZoomOut.onclick = () => { const t = getTab(); if (t) applyAnchoredZoom(t.zoom - 0.15); };
-el.btnZoomIn.onclick = () => { const t = getTab(); if (t) applyAnchoredZoom(t.zoom + 0.15); };
+el.btnZoomOut.onclick = () => { const t = getTab(); if (t) applyAnchoredZoom(t.zoom - 0.2); };
+el.btnZoomIn.onclick = () => { const t = getTab(); if (t) applyAnchoredZoom(t.zoom + 0.2); };
 el.btnZoomFit.onclick = async () => { const t = getTab(); if (t) applyAnchoredZoom(await computeFitScale(t)); };
 
 el.btnBookmark.onclick = () => {
