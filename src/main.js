@@ -425,7 +425,7 @@ ipcMain.handle('read-pdf-file', (_event, rawPath) => {
 ipcMain.handle('save-pdf-file', async (e, payload) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender) || getTargetWindow();
-    const { filePath, saveAs, annotations, pagePlan, defaultName } = payload;
+    const { filePath, saveAs, annotations, pagePlan, defaultName, bookmarks } = payload;
     const isNewNotebook = !filePath || !fs.existsSync(filePath);
 
     let targetPath = filePath;
@@ -582,10 +582,29 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
         }
       }
 
-      // Draw text annotations
+      // Draw text annotations (supports Arabic/Unicode via rendered PNG + crisp ASCII fallback)
       const texts = Array.isArray(pageItems?.texts) ? pageItems.texts : [];
       for (const t of texts) {
         if (!t.text || !t.text.trim()) continue;
+        if (t.renderedPng && typeof t.renderedPng === 'string' && t.renderedPng.startsWith('data:image/png')) {
+          try {
+            let embedded = imageCache.get(t.renderedPng);
+            if (!embedded) {
+              const b64 = t.renderedPng.split(',')[1];
+              embedded = await outDoc.embedPng(Buffer.from(b64, 'base64'));
+              imageCache.set(t.renderedPng, embedded);
+            }
+            const { height: pageH } = page.getSize();
+            const drawW = Math.max(8, (t.wNorm || 0.15) * pageW);
+            const drawH = Math.max(8, (t.hNorm || 0.04) * pageH);
+            const drawX = Math.max(0, (t.x || 0) * pageW);
+            const drawY = Math.max(0, pageH - ((t.y || 0) * pageH) - drawH);
+            page.drawImage(embedded, { x: drawX, y: drawY, width: drawW, height: drawH });
+            continue;
+          } catch (pngErr) {
+            console.error('Failed to embed text PNG:', pngErr);
+          }
+        }
         const fontSize = Math.max(8, (t.fontSizeNorm || 0.022) * pageW);
         const color = hexToRgb(t.color || '#111111');
         const lines = t.text.split('\n');
@@ -612,13 +631,53 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
       }
     }
 
+    // Embed bookmarks & side-note pairing metadata inside PDF Keywords so Mobile & other PCs show them!
+    try {
+      const sidePairs = [];
+      let pIdx = 0;
+      while (pIdx < plan.length) {
+        if (plan[pIdx].type === 'pdf') {
+          const slidePage = pIdx + 1;
+          const notePages = [];
+          let look = pIdx + 1;
+          while (look < plan.length && plan[look].type === 'blank') {
+            notePages.push(look + 1);
+            look++;
+          }
+          if (notePages.length > 0) sidePairs.push({ slidePage, notePages });
+          pIdx = look;
+        } else {
+          pIdx++;
+        }
+      }
+      const bmClean = Array.isArray(bookmarks)
+        ? bookmarks.map((b) => ({ page: b.pageNum ?? b.page, label: String(b.label || '') })).filter((b) => b.page > 0)
+        : [];
+      if (bmClean.length > 0 || sidePairs.length > 0) {
+        const metaPayload = { v: 1, bookmarks: bmClean, sidePairs };
+        const encoded = Buffer.from(JSON.stringify(metaPayload), 'utf8').toString('base64');
+        outDoc.setKeywords([`EXPDF_META:${encoded}`]);
+      }
+    } catch (metaErr) {
+      console.error('Failed to embed EXPDF_META:', metaErr);
+    }
+
     const outBytes = await outDoc.save();
     fs.writeFileSync(targetPath, outBytes);
+
+    // Strip temporary renderedPng blobs from local editable meta JSON to keep it compact
+    const cleanMetaAnn = {};
+    for (const [k, v] of Object.entries(annMap)) {
+      cleanMetaAnn[k] = {
+        strokes: v?.strokes || [],
+        texts: (v?.texts || []).map(({ renderedPng, wNorm, hNorm, ...rest }) => rest)
+      };
+    }
 
     const savedMtimeMs = fs.statSync(targetPath).mtimeMs;
     fs.writeFileSync(
       getAnnotationMetaPath(targetPath),
-      JSON.stringify({ savedMtimeMs, annotations: annMap, pagePlan: plan }),
+      JSON.stringify({ savedMtimeMs, annotations: cleanMetaAnn, pagePlan: plan }),
       'utf8'
     );
 

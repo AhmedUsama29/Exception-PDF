@@ -259,6 +259,34 @@ html, body {
   gap: 10px;
 }
 
+/* Side-by-side Slide + attached Side Note row (matches PC Exception PDF!) */
+.slide-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.slide-row.is-collapsed .side-note-wrapper {
+  display: none;
+}
+
+.side-note-toggle {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .pdf-page-wrapper {
   position: relative;
   background: #ffffff;

@@ -2563,16 +2563,94 @@ el.floatingZoom.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // ===== Save PDF =====
+function renderTextNoteToPng(t, basePageW = 700, basePageH = 900) {
+  // Always render non-WinAnsi text (Arabic, emojis, etc.) AND keep crisp shaping!
+  const text = String(t.text || '');
+  if (!text.trim()) return null;
+  const scale = 3; // high-DPI crispness
+  const fontSize = Math.max(10, (t.fontSizeNorm || 0.022) * basePageW);
+  const lines = text.split('\n');
+  const lineH = fontSize * 1.32;
+  const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text);
+
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = `500 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+  let maxW = 24;
+  for (const ln of lines) {
+    maxW = Math.max(maxW, probe.measureText(ln || ' ').width);
+  }
+  const padX = 8;
+  const padY = 6;
+  const cssW = Math.ceil(maxW + padX * 2);
+  const cssH = Math.ceil(lines.length * lineH + padY * 2);
+
+  const c = document.createElement('canvas');
+  c.width = cssW * scale;
+  c.height = cssH * scale;
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.font = `500 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+  ctx.fillStyle = t.color || '#111827';
+  ctx.textBaseline = 'top';
+  ctx.direction = isRtl ? 'rtl' : 'ltr';
+  ctx.textAlign = isRtl ? 'right' : 'left';
+  lines.forEach((ln, idx) => {
+    const x = isRtl ? cssW - padX : padX;
+    ctx.fillText(ln, x, padY + idx * lineH);
+  });
+
+  return {
+    renderedPng: c.toDataURL('image/png'),
+    wNorm: cssW / basePageW,
+    hNorm: cssH / basePageH
+  };
+}
+
+async function prepareAnnotationsForExport(tab) {
+  const cloned = cloneAnnotations(tab.annotations);
+  for (let i = 0; i < tab.pagePlan.length; i++) {
+    const item = tab.pagePlan[i];
+    const pageKey = item.key || (item.type === 'pdf' ? `pdf:${(item.pdfPageIndex ?? 0) + 1}` : null);
+    const ann = pageKey ? cloned[pageKey] : null;
+    if (!ann || !Array.isArray(ann.texts) || !ann.texts.length) continue;
+
+    let baseW = item.width || 612;
+    let baseH = item.height || 792;
+    if (item.type === 'pdf' && tab.pdfDoc) {
+      try {
+        const pg = await tab.pdfDoc.getPage((item.pdfPageIndex ?? 0) + 1);
+        const vp = pg.getViewport({ scale: 1 });
+        baseW = vp.width;
+        baseH = vp.height;
+      } catch {}
+    }
+
+    for (const t of ann.texts) {
+      // Embed crisp PNG for EVERY text note so English + Arabic + emojis ALL show identically on Mobile!
+      const pngInfo = renderTextNoteToPng(t, baseW, baseH);
+      if (pngInfo) {
+        t.renderedPng = pngInfo.renderedPng;
+        t.wNorm = pngInfo.wNorm;
+        t.hNorm = pngInfo.hNorm;
+      }
+    }
+  }
+  return cloned;
+}
+
 async function saveActivePdf(saveAs = false) {
   const tab = getActiveTab();
   if (!tab) return;
   showToast('Saving PDF…', 1200);
+  const exportAnnotations = await prepareAnnotationsForExport(tab);
+  const bmList = getTabBookmarks(tab);
   const res = await window.api.savePdfFile({
     filePath: tab.path,
     saveAs: saveAs || !tab.path,
     defaultName: `${tab.name}.pdf`,
-    annotations: tab.annotations,
-    pagePlan: tab.pagePlan
+    annotations: exportAnnotations,
+    pagePlan: tab.pagePlan,
+    bookmarks: bmList
   });
   if (res.canceled) return;
   if (!res.ok) {
