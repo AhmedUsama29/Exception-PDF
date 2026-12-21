@@ -148,20 +148,62 @@ function createWindow({ detachedTab = null, x = undefined, y = undefined } = {})
   return win;
 }
 
+// Batch & naturally sort multi-file launches from Windows File Explorer
+let pendingExternalFiles = [];
+let externalBatchTimer = null;
+let rendererReadyForExternal = false;
+
+function dedupeAndSortFiles(files) {
+  const seen = new Set();
+  const out = [];
+  for (const f of files) {
+    if (!f) continue;
+    const key = path.resolve(f).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(path.resolve(f));
+  }
+  out.sort((a, b) =>
+    path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' })
+  );
+  return out;
+}
+
+function flushExternalFiles() {
+  externalBatchTimer = null;
+  if (!pendingExternalFiles.length) return;
+  const target = getTargetWindow();
+  if (!target || target.webContents.isLoading()) return;
+  const batch = dedupeAndSortFiles(pendingExternalFiles);
+  pendingExternalFiles = [];
+  if (target.isMinimized()) target.restore();
+  target.focus();
+  target.webContents.send('open-external-files', batch);
+}
+
+function enqueueExternalFiles(files) {
+  if (!files.length) return;
+  pendingExternalFiles.push(...files);
+  if (!rendererReadyForExternal) return;
+  clearTimeout(externalBatchTimer);
+  externalBatchTimer = setTimeout(flushExternalFiles, 180);
+}
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', (_event, commandLine) => {
+    const files = extractPdfArgs(commandLine);
     const target = getTargetWindow();
     if (target) {
       if (target.isMinimized()) target.restore();
       target.focus();
-      const files = extractPdfArgs(commandLine);
       if (files.length > 0) {
-        target.webContents.send('open-external-files', files);
+        enqueueExternalFiles(files);
       }
     } else {
+      if (files.length > 0) enqueueExternalFiles(files);
       createWindow();
     }
   });
@@ -235,7 +277,14 @@ ipcMain.handle('clear-draft', (_event, filePath) => {
   }
 });
 
-ipcMain.handle('get-initial-files', () => extractPdfArgs(process.argv));
+ipcMain.handle('get-initial-files', () => {
+  rendererReadyForExternal = true;
+  clearTimeout(externalBatchTimer);
+  externalBatchTimer = null;
+  const combined = dedupeAndSortFiles([...extractPdfArgs(process.argv), ...pendingExternalFiles]);
+  pendingExternalFiles = [];
+  return combined;
+});
 
 ipcMain.handle('load-config', () => {
   try {

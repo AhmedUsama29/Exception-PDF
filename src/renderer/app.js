@@ -346,6 +346,9 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
   if (state.tool !== 'eraser') {
     el.eraserCursor.classList.add('hidden');
   }
+  if (state.tool !== 'scroll') {
+    window.getSelection()?.removeAllRanges();
+  }
 
   if (!silent) {
     const names = {
@@ -459,6 +462,34 @@ function updateEraserCursorStyle() {
 }
 
 // ===== Tabs & Tab Groups =====
+let draggedTabId = null;
+let droppedOnTabBar = false;
+
+function cleanupEmptyGroups() {
+  const used = new Set(state.tabs.map((t) => t.groupId).filter(Boolean));
+  state.groups = state.groups.filter((g) => used.has(g.id));
+}
+
+function moveTabNextTo(dragTab, targetTab) {
+  const fromIdx = state.tabs.findIndex((t) => t.id === dragTab.id);
+  if (fromIdx === -1) return;
+  const [moved] = state.tabs.splice(fromIdx, 1);
+  const toIdx = state.tabs.findIndex((t) => t.id === targetTab.id);
+  if (toIdx === -1) {
+    state.tabs.push(moved);
+  } else {
+    state.tabs.splice(toIdx + 1, 0, moved);
+  }
+}
+
+function clearTabDropIndicators() {
+  el.tabsContainer.querySelectorAll('.drop-group-target, .drop-target').forEach((node) => {
+    node.classList.remove('drop-group-target', 'drop-target');
+  });
+  const strip = document.getElementById('tab-strip');
+  if (strip) strip.classList.remove('drop-ungroup');
+}
+
 function renderTabs() {
   el.tabsContainer.innerHTML = '';
 
@@ -490,6 +521,34 @@ function renderTabs() {
           e.preventDefault();
           openGroupContextMenu(e.clientX, e.clientY, grp);
         };
+
+        // Allow dropping any tab onto a group chip to add it to that group
+        chip.addEventListener('dragover', (e) => {
+          if (!draggedTabId) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          chip.classList.add('drop-target');
+          grpWrap.classList.add('drop-target');
+        });
+        chip.addEventListener('dragleave', () => {
+          chip.classList.remove('drop-target');
+          grpWrap.classList.remove('drop-target');
+        });
+        chip.addEventListener('drop', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          droppedOnTabBar = true;
+          clearTabDropIndicators();
+          const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+          if (!dragTab || dragTab.groupId === grp.id) return;
+          dragTab.groupId = grp.id;
+          grp.collapsed = false;
+          cleanupEmptyGroups();
+          renderTabs();
+          saveConfig();
+          showToast(`Added to "${grp.name}"`);
+        });
+
         grpWrap.appendChild(chip);
 
         if (!grp.collapsed) {
@@ -505,6 +564,45 @@ function renderTabs() {
     el.tabsContainer.appendChild(createTabEl(tab));
   }
 }
+
+// Allow dropping a grouped tab onto the empty tab strip / spacer to remove it from its group
+(function wireTabStripUngroupDrop() {
+  const strip = document.getElementById('tab-strip');
+  if (!strip) return;
+  strip.addEventListener('dragover', (e) => {
+    if (!draggedTabId) return;
+    if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
+    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+    if (!dragTab) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragTab.groupId) strip.classList.add('drop-ungroup');
+  });
+  strip.addEventListener('dragleave', (e) => {
+    if (!strip.contains(e.relatedTarget)) strip.classList.remove('drop-ungroup');
+  });
+  strip.addEventListener('drop', (e) => {
+    if (!draggedTabId) return;
+    if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
+    e.preventDefault();
+    droppedOnTabBar = true;
+    clearTabDropIndicators();
+    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+    if (!dragTab) return;
+    const idx = state.tabs.findIndex((t) => t.id === dragTab.id);
+    if (idx !== -1) {
+      const [moved] = state.tabs.splice(idx, 1);
+      state.tabs.push(moved);
+    }
+    if (dragTab.groupId) {
+      dragTab.groupId = null;
+      cleanupEmptyGroups();
+      showToast('Removed from group');
+    }
+    renderTabs();
+    saveConfig();
+  });
+})();
 
 function createTabEl(tab) {
   const item = document.createElement('div');
@@ -539,19 +637,80 @@ function createTabEl(tab) {
     openTabContextMenu(e.clientX, e.clientY, tab);
   };
 
-  // Drag tab out of the tab bar to pop it into a NEW standalone window (like Edge/Chrome!)
+  // Drag tab onto another tab to group (like Edge!), onto empty strip to ungroup,
+  // or downward out of the tab bar to pop it into a NEW standalone window!
   item.draggable = true;
   item.addEventListener('dragstart', (e) => {
     if (state.tabs.length < 2) {
       e.preventDefault();
       return;
     }
+    draggedTabId = tab.id;
+    droppedOnTabBar = false;
     item.dataset.dragging = '1';
+    item.classList.add('is-dragging');
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', tab.id);
   });
+  item.addEventListener('dragover', (e) => {
+    if (!draggedTabId || draggedTabId === tab.id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    item.classList.add('drop-group-target');
+  });
+  item.addEventListener('dragleave', () => {
+    item.classList.remove('drop-group-target');
+  });
+  item.addEventListener('drop', (e) => {
+    if (!draggedTabId || draggedTabId === tab.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    droppedOnTabBar = true;
+    clearTabDropIndicators();
+
+    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+    if (!dragTab) return;
+
+    if (tab.groupId) {
+      // Dropped onto a tab inside an existing group -> add dragged tab to that group
+      const grp = state.groups.find((g) => g.id === tab.groupId);
+      if (grp) {
+        dragTab.groupId = grp.id;
+        grp.collapsed = false;
+        moveTabNextTo(dragTab, tab);
+        cleanupEmptyGroups();
+        renderTabs();
+        saveConfig();
+        showToast(`Added to "${grp.name}"`);
+        return;
+      }
+    }
+
+    // Dropped onto an ungrouped tab -> auto-create Unnamed group with both tabs & open naming modal (Edge-style!)
+    const grp = {
+      id: uid(),
+      name: 'Unnamed',
+      color: GROUP_COLORS[state.groups.length % GROUP_COLORS.length],
+      collapsed: false
+    };
+    state.groups.push(grp);
+    tab.groupId = grp.id;
+    dragTab.groupId = grp.id;
+    moveTabNextTo(dragTab, tab);
+    cleanupEmptyGroups();
+    renderTabs();
+    saveConfig();
+    openGroupModal({ mode: 'edit', group: grp, selectAll: true });
+  });
   item.addEventListener('dragend', async (e) => {
+    const wasDroppedInBar = droppedOnTabBar;
+    draggedTabId = null;
+    droppedOnTabBar = false;
     delete item.dataset.dragging;
+    item.classList.remove('is-dragging');
+    clearTabDropIndicators();
+    if (wasDroppedInBar) return;
+
     // Only tear out if dragged clearly below the tab strip or outside the window bounds
     const droppedOutside =
       e.clientY > 68 ||
@@ -575,6 +734,7 @@ function createTabEl(tab) {
     const idx = state.tabs.findIndex((t) => t.id === tab.id);
     if (idx !== -1) {
       state.tabs.splice(idx, 1);
+      cleanupEmptyGroups();
       if (state.activeTabId === tab.id) {
         state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
       }
@@ -639,6 +799,7 @@ function openTabContextMenu(x, y, tab) {
   if (tab.groupId) {
     addCtxItem('Remove from group', () => {
       tab.groupId = null;
+      cleanupEmptyGroups();
       renderTabs();
       saveConfig();
     });
@@ -716,7 +877,10 @@ function openGroupModal(ctx) {
   }
 
   el.groupModal.classList.remove('hidden');
-  setTimeout(() => el.groupNameInput.focus(), 20);
+  setTimeout(() => {
+    el.groupNameInput.focus();
+    if (ctx.selectAll) el.groupNameInput.select();
+  }, 20);
 }
 
 function closeGroupModal() {
@@ -908,6 +1072,7 @@ function closeTab(tabId) {
     return;
   }
   state.tabs.splice(idx, 1);
+  cleanupEmptyGroups();
   if (state.activeTabId === tabId) {
     state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
   }
@@ -982,6 +1147,12 @@ async function renderActiveTab({ anchor = null } = {}) {
     const imagesLayer = document.createElement('div');
     imagesLayer.className = 'note-images-layer';
 
+    const pdfTextLayer = planItem.type === 'pdf' ? document.createElement('div') : null;
+    if (pdfTextLayer) {
+      pdfTextLayer.className = 'textLayer pdf-text-layer';
+      pdfTextLayer.style.setProperty('--scale-factor', String(effectiveScale));
+    }
+
     const inkCanvas = document.createElement('canvas');
     inkCanvas.className = 'ink-canvas';
     inkCanvas.dataset.page = String(pageNum);
@@ -997,6 +1168,7 @@ async function renderActiveTab({ anchor = null } = {}) {
     textLayer.dataset.page = String(pageNum);
 
     wrapper.appendChild(pdfCanvas);
+    if (pdfTextLayer) wrapper.appendChild(pdfTextLayer);
     wrapper.appendChild(imagesLayer);
     wrapper.appendChild(inkCanvas);
     wrapper.appendChild(textLayer);
@@ -1009,7 +1181,7 @@ async function renderActiveTab({ anchor = null } = {}) {
     attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, i);
     redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
 
-    return { wrapper, pdfCanvas, pdfPageObj, pdfVp };
+    return { wrapper, pdfCanvas, pdfTextLayer, pdfPageObj, pdfVp };
   }
 
   for (let i = 0; i < tab.pagePlan.length; i++) {
@@ -1120,6 +1292,19 @@ async function renderActiveTab({ anchor = null } = {}) {
       const ctx = b.pdfCanvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       await b.pdfPageObj.render({ canvasContext: ctx, viewport: b.pdfVp }).promise;
+      if (b.pdfTextLayer && gen === renderGeneration && typeof pdfjsLib.TextLayer === 'function') {
+        try {
+          b.pdfTextLayer.innerHTML = '';
+          const textLayerTask = new pdfjsLib.TextLayer({
+            textContentSource: b.pdfPageObj.streamTextContent(),
+            container: b.pdfTextLayer,
+            viewport: b.pdfVp
+          });
+          await textLayerTask.render();
+        } catch (err) {
+          console.warn('TextLayer render skipped:', err);
+        }
+      }
     }
   }
 }
@@ -1897,6 +2082,9 @@ el.viewport.addEventListener('pointerdown', (e) => {
   // When a drawing/editing tool is active, lock scroll INSIDE the PDF page,
   // but still allow smooth scrolling from the margins OUTSIDE the PDF page!
   if (state.tool !== 'scroll' && e.target.closest('.pdf-page-wrapper')) return;
+  // In Scroll mode, clicking/dragging directly on PDF text with mouse or pen performs native text selection
+  // (drag on empty space/margins or use touch finger to momentum-scroll smoothly).
+  if (state.tool === 'scroll' && e.pointerType !== 'touch' && e.target.closest('.textLayer span')) return;
   const rect = el.viewport.getBoundingClientRect();
   if (e.clientX > rect.right - 16 || e.clientY > rect.bottom - 16) return;
 
@@ -3027,8 +3215,14 @@ window.addEventListener('drop', async (e) => {
   }
 });
 
-window.api.onOpenExternalFiles(async (files) => {
-  for (const f of files) await openPdfPath(f);
+let externalOpenChain = Promise.resolve();
+window.api.onOpenExternalFiles((files) => {
+  externalOpenChain = externalOpenChain.then(async () => {
+    const list = Array.isArray(files) ? files : [files];
+    for (let i = 0; i < list.length; i++) {
+      await openPdfPath(list[i], { activate: i === 0 });
+    }
+  });
 });
 
 // ===== Close Warning Modal (Save / Keep in Session / Discard) =====
@@ -3161,7 +3355,9 @@ async function init() {
 
   const initialFiles = await window.api.getInitialFiles();
   if (initialFiles && initialFiles.length > 0) {
-    for (const f of initialFiles) await openPdfPath(f);
+    for (let i = 0; i < initialFiles.length; i++) {
+      await openPdfPath(initialFiles[i], { activate: i === 0 });
+    }
   } else if (cfg?.openTabs?.length) {
     for (const t of cfg.openTabs) {
       await openPdfPath(t.path, {
