@@ -3,11 +3,11 @@ import * as pdfjsLib from './vendor/pdf.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.mjs';
 
 const state = {
-  pdfDoc: null,
-  docKey: null,
-  docName: 'Exception PDF',
-  numPages: 0,
-  zoom: 1,
+  tabs: [], // { id, docKey, name, pdfDoc, numPages, zoom, scrollTop, scrollLeft, annotations, undoStack }
+  activeTabId: null,
+  tool: 'scroll', // 'scroll' | 'pen' | 'hl' | 'eraser' | 'text'
+  penColor: '#2563eb',
+  hlColor: '#facc15',
   dualMode: false,
   invertPdf: false,
   theme: localStorage.getItem('ex_theme') || 'dark',
@@ -20,8 +20,15 @@ const el = {
   html: document.documentElement,
   btnOpen: document.getElementById('btn-open'),
   btnEmptyOpen: document.getElementById('btn-empty-open'),
+  btnAddTab: document.getElementById('btn-add-tab'),
   fileInput: document.getElementById('file-input'),
   docTitle: document.getElementById('doc-title'),
+  tabStrip: document.getElementById('tab-strip'),
+  tabsList: document.getElementById('tabs-list'),
+  toolBar: document.getElementById('tool-bar'),
+  penDot: document.getElementById('pen-dot'),
+  hlDot: document.getElementById('hl-dot'),
+  btnUndo: document.getElementById('btn-undo'),
   btnBookmark: document.getElementById('btn-bookmark'),
   bmOutline: document.getElementById('bm-outline'),
   bmFilled: document.getElementById('bm-filled'),
@@ -56,20 +63,114 @@ const el = {
   toast: document.getElementById('toast')
 };
 
+function uid() { return Math.random().toString(36).slice(2, 9); }
+function getTab() { return state.tabs.find((t) => t.id === state.activeTabId) || null; }
+
 let toastTimer = null;
-function toast(msg, ms = 1600) {
+function toast(msg, ms = 1500) {
   el.toast.textContent = msg;
   el.toast.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.toast.classList.add('hidden'), ms);
 }
 
-function applyTheme() {
+function saveAnnotations(tab) {
+  if (!tab?.docKey) return;
+  try {
+    localStorage.setItem(`ex_ann::${tab.docKey}`, JSON.stringify(tab.annotations));
+  } catch {}
+}
+
+function loadAnnotations(docKey) {
+  try {
+    const raw = localStorage.getItem(`ex_ann::${docKey}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+
+function getPageAnn(tab, pageNum) {
+  const k = String(pageNum);
+  if (!tab.annotations[k]) tab.annotations[k] = { strokes: [], texts: [] };
+  return tab.annotations[k];
+}
+
+function pushUndo(tab) {
+  tab.undoStack.push(JSON.stringify(tab.annotations));
+  if (tab.undoStack.length > 35) tab.undoStack.shift();
+}
+
+function applyThemeAndTool() {
   el.html.setAttribute('data-theme', state.theme);
   el.viewport.classList.toggle('invert-pages', state.invertPdf);
   el.btnInvert.classList.toggle('active', state.invertPdf);
   el.btnDual.classList.toggle('active', state.dualMode);
   el.pagesContainer.classList.toggle('dual-mode', state.dualMode);
+
+  el.viewport.classList.remove('tool-scroll', 'tool-pen', 'tool-hl', 'tool-eraser', 'tool-text');
+  el.viewport.classList.add(`tool-${state.tool}`);
+  el.toolBar.querySelectorAll('.m-tool[data-tool]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tool === state.tool);
+  });
+  el.penDot.style.background = state.penColor;
+  el.hlDot.style.background = state.hlColor;
+}
+
+function renderTabs() {
+  el.tabsList.innerHTML = '';
+  const hasTabs = state.tabs.length > 0;
+  el.tabStrip.classList.toggle('hidden', !hasTabs);
+  el.toolBar.classList.toggle('hidden', !hasTabs);
+  el.bottomBar.classList.toggle('hidden', !hasTabs);
+  el.emptyState.classList.toggle('hidden', hasTabs);
+
+  for (const t of state.tabs) {
+    const chip = document.createElement('div');
+    chip.className = `m-tab${t.id === state.activeTabId ? ' active' : ''}`;
+    chip.innerHTML = `<span class="m-tab-title"></span><button class="m-tab-close" aria-label="Close">×</button>`;
+    chip.querySelector('.m-tab-title').textContent = t.name;
+    chip.onclick = () => switchTab(t.id);
+    chip.querySelector('.m-tab-close').onclick = (e) => {
+      e.stopPropagation();
+      closeTab(t.id);
+    };
+    el.tabsList.appendChild(chip);
+  }
+}
+
+function switchTab(id) {
+  const prev = getTab();
+  if (prev) {
+    prev.scrollTop = el.viewport.scrollTop;
+    prev.scrollLeft = el.viewport.scrollLeft;
+    savePos(prev);
+  }
+  state.activeTabId = id;
+  const cur = getTab();
+  el.docTitle.textContent = cur ? cur.name : 'Exception PDF';
+  renderTabs();
+  renderPdf();
+}
+
+function closeTab(id) {
+  const idx = state.tabs.findIndex((t) => t.id === id);
+  if (idx === -1) return;
+  const [removed] = state.tabs.splice(idx, 1);
+  savePos(removed);
+  if (state.activeTabId === id) {
+    state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
+  }
+  if (!state.activeTabId) {
+    el.pagesContainer.innerHTML = '';
+    el.docTitle.textContent = 'Exception PDF';
+  }
+  renderTabs();
+  if (state.activeTabId) renderPdf();
+}
+
+function savePos(tab) {
+  if (!tab?.docKey) return;
+  state.positions[tab.docKey] = { scrollTop: Math.round(tab.scrollTop || 0), zoom: tab.zoom };
+  localStorage.setItem('ex_positions', JSON.stringify(state.positions));
 }
 
 function getCurrentPage() {
@@ -78,17 +179,18 @@ function getCurrentPage() {
 }
 
 function updateBookmarkIcon(pageNum = null) {
-  if (!state.docKey) return;
+  const tab = getTab();
+  if (!tab) return;
   const cur = pageNum || getCurrentPage();
-  const list = state.bookmarks[state.docKey] || [];
-  const has = list.some((b) => b.page === cur);
+  const has = (state.bookmarks[tab.docKey] || []).some((b) => b.page === cur);
   el.btnBookmark.classList.toggle('is-bookmarked', has);
   el.bmOutline.classList.toggle('hidden', has);
   el.bmFilled.classList.toggle('hidden', !has);
 }
 
 function updatePageIndicator() {
-  if (!state.pdfDoc) return;
+  const tab = getTab();
+  if (!tab) return;
   const vpRect = el.viewport.getBoundingClientRect();
   const midY = vpRect.top + vpRect.height * 0.35;
   const wrappers = Array.from(el.pagesContainer.querySelectorAll('.pdf-page-wrapper'));
@@ -99,15 +201,15 @@ function updatePageIndicator() {
   }
   el.curPage.textContent = String(cur);
   updateBookmarkIcon(cur);
-  if (state.docKey) {
-    state.positions[state.docKey] = { scrollTop: Math.round(el.viewport.scrollTop), zoom: state.zoom };
-    localStorage.setItem('ex_positions', JSON.stringify(state.positions));
-  }
+  tab.scrollTop = el.viewport.scrollTop;
+  tab.scrollLeft = el.viewport.scrollLeft;
+  savePos(tab);
 }
 
 function jumpToPage(num) {
-  if (!state.pdfDoc) return;
-  const target = Math.max(1, Math.min(state.numPages, num));
+  const tab = getTab();
+  if (!tab) return;
+  const target = Math.max(1, Math.min(tab.numPages, num));
   const w = el.pagesContainer.querySelector(`.pdf-page-wrapper[data-page="${target}"]`);
   if (!w) return;
   const vpRect = el.viewport.getBoundingClientRect();
@@ -115,30 +217,179 @@ function jumpToPage(num) {
   updatePageIndicator();
 }
 
-async function computeFitScale() {
-  if (!state.pdfDoc) return 1;
-  const first = await state.pdfDoc.getPage(1);
+async function computeFitScale(tab) {
+  if (!tab?.pdfDoc) return 1;
+  const first = await tab.pdfDoc.getPage(1);
   const vp = first.getViewport({ scale: 1 });
   const pad = state.dualMode ? 28 : 16;
   const availW = Math.max(240, el.viewport.clientWidth - pad);
   const targetW = state.dualMode ? (availW / 2 - 6) : availW;
-  return Math.max(0.3, Math.min(3.5, targetW / vp.width));
+  return Math.max(0.35, Math.min(3.5, targetW / vp.width));
+}
+
+function drawStroke(ctx, s, w, h) {
+  const pts = s.points || [];
+  if (!pts.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = s.color;
+  ctx.fillStyle = s.color;
+  ctx.globalAlpha = s.tool === 'hl' ? 0.35 : 1;
+  const lw = Math.max(1.2, (s.widthNorm || 0.005) * w);
+  if (pts.length === 1) {
+    ctx.beginPath();
+    ctx.arc(pts[0].x * w, pts[0].y * h, lw / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x * w, pts[0].y * h);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
+    const my = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
+    ctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, mx, my);
+  }
+  ctx.lineTo(pts[pts.length - 1].x * w, pts[pts.length - 1].y * h);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
+  const ctx = inkCanvas.getContext('2d');
+  ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  const ann = getPageAnn(tab, pageNum);
+  for (const s of ann.strokes) drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
+
+  notesLayer.innerHTML = '';
+  ann.texts.forEach((t, idx) => {
+    const box = document.createElement('div');
+    box.className = 'm-text-note';
+    box.contentEditable = 'true';
+    box.textContent = t.text;
+    box.style.left = `${t.x * 100}%`;
+    box.style.top = `${t.y * 100}%`;
+    box.style.color = t.color || '#111827';
+    box.addEventListener('blur', () => {
+      const val = box.textContent.trim();
+      if (!val) {
+        ann.texts.splice(idx, 1);
+        redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+      } else {
+        t.text = val;
+      }
+      saveAnnotations(tab);
+    });
+    notesLayer.appendChild(box);
+  });
+}
+
+function attachInkEvents(inkCanvas, notesLayer, tab, pageNum) {
+  let active = null;
+  let erasing = false;
+
+  const norm = (ev) => {
+    const r = inkCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)),
+      w: r.width
+    };
+  };
+
+  inkCanvas.addEventListener('pointerdown', (e) => {
+    if (state.tool === 'scroll') return;
+    if (e.pointerType === 'touch' && !e.isPrimary) return;
+    e.preventDefault();
+    const { x, y, w } = norm(e);
+    const ann = getPageAnn(tab, pageNum);
+
+    if (state.tool === 'text') {
+      pushUndo(tab);
+      ann.texts.push({ x, y, text: 'Text', color: state.penColor });
+      redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+      saveAnnotations(tab);
+      const last = notesLayer.querySelector('.m-text-note:last-child');
+      if (last) last.focus();
+      return;
+    }
+
+    inkCanvas.setPointerCapture(e.pointerId);
+    if (state.tool === 'eraser') {
+      erasing = true;
+      pushUndo(tab);
+      eraseAt(tab, pageNum, x, y, inkCanvas, notesLayer);
+      return;
+    }
+
+    pushUndo(tab);
+    const isHl = state.tool === 'hl';
+    const stroke = {
+      tool: state.tool,
+      color: isHl ? state.hlColor : state.penColor,
+      widthNorm: (isHl ? 18 : 2.6) / Math.max(1, w),
+      points: [{ x, y }]
+    };
+    ann.strokes.push(stroke);
+    active = stroke;
+    redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+  });
+
+  inkCanvas.addEventListener('pointermove', (e) => {
+    if (erasing) {
+      e.preventDefault();
+      const { x, y } = norm(e);
+      eraseAt(tab, pageNum, x, y, inkCanvas, notesLayer);
+      return;
+    }
+    if (!active) return;
+    e.preventDefault();
+    const { x, y } = norm(e);
+    const last = active.points[active.points.length - 1];
+    if (!last || (x - last.x) ** 2 + (y - last.y) ** 2 > 0.000004) {
+      active.points.push({ x, y });
+      redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+    }
+  });
+
+  const end = () => {
+    if (active || erasing) saveAnnotations(tab);
+    active = null;
+    erasing = false;
+  };
+  inkCanvas.addEventListener('pointerup', end);
+  inkCanvas.addEventListener('pointercancel', end);
+}
+
+function eraseAt(tab, pageNum, nx, ny, inkCanvas, notesLayer) {
+  const ann = getPageAnn(tab, pageNum);
+  const r2 = 0.03 * 0.03;
+  const before = ann.strokes.length;
+  ann.strokes = ann.strokes.filter((s) => !(s.points || []).some((p) => (p.x - nx) ** 2 + (p.y - ny) ** 2 <= r2));
+  if (ann.strokes.length !== before) {
+    redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+  }
 }
 
 async function renderPdf() {
-  if (!state.pdfDoc) return;
+  const tab = getTab();
+  if (!tab) return;
   const gen = ++state.renderGen;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  const keepScroll = el.viewport.scrollTop;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const targetScrollTop = tab.scrollTop || 0;
+  const targetScrollLeft = tab.scrollLeft || 0;
 
+  el.pagesContainer.style.transform = '';
   el.pagesContainer.innerHTML = '';
-  el.totPages.textContent = String(state.numPages);
-  el.btnZoomFit.textContent = `${Math.round(state.zoom * 100)}%`;
+  el.totPages.textContent = String(tab.numPages);
+  el.btnZoomFit.textContent = `${Math.round(tab.zoom * 100)}%`;
 
-  for (let i = 1; i <= state.numPages; i++) {
+  for (let i = 1; i <= tab.numPages; i++) {
     if (gen !== state.renderGen) return;
-    const page = await state.pdfDoc.getPage(i);
-    const vp = page.getViewport({ scale: state.zoom });
+    const page = await tab.pdfDoc.getPage(i);
+    const vp = page.getViewport({ scale: tab.zoom });
 
     const wrap = document.createElement('div');
     wrap.className = 'pdf-page-wrapper';
@@ -146,24 +397,38 @@ async function renderPdf() {
     wrap.style.width = `${vp.width}px`;
     wrap.style.height = `${vp.height}px`;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(vp.width * dpr);
-    canvas.height = Math.floor(vp.height * dpr);
-    wrap.appendChild(canvas);
+    const pdfCanvas = document.createElement('canvas');
+    pdfCanvas.className = 'pdf-canvas';
+    pdfCanvas.width = Math.floor(vp.width * dpr);
+    pdfCanvas.height = Math.floor(vp.height * dpr);
+    wrap.appendChild(pdfCanvas);
 
     const textLayer = document.createElement('div');
     textLayer.className = 'textLayer';
-    textLayer.style.setProperty('--scale-factor', String(state.zoom));
+    textLayer.style.setProperty('--scale-factor', String(tab.zoom));
     wrap.appendChild(textLayer);
+
+    const notesLayer = document.createElement('div');
+    notesLayer.className = 'notes-layer';
+    wrap.appendChild(notesLayer);
+
+    const inkCanvas = document.createElement('canvas');
+    inkCanvas.className = 'ink-canvas';
+    inkCanvas.width = Math.floor(vp.width * dpr);
+    inkCanvas.height = Math.floor(vp.height * dpr);
+    wrap.appendChild(inkCanvas);
 
     const badge = document.createElement('div');
     badge.className = 'page-badge';
     badge.textContent = `${i}`;
     wrap.appendChild(badge);
 
+    attachInkEvents(inkCanvas, notesLayer, tab, i);
+    redrawPageOverlay(tab, i, inkCanvas, notesLayer);
+
     el.pagesContainer.appendChild(wrap);
 
-    const ctx = canvas.getContext('2d');
+    const ctx = pdfCanvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
@@ -179,38 +444,135 @@ async function renderPdf() {
     }
   }
 
-  el.viewport.scrollTop = keepScroll;
+  el.viewport.scrollTop = targetScrollTop;
+  el.viewport.scrollLeft = targetScrollLeft;
   updatePageIndicator();
 }
 
 async function openPdfBytes(bytes, name, size) {
   try {
-    const task = pdfjsLib.getDocument({ data: bytes });
-    const doc = await task.promise;
-    state.pdfDoc = doc;
-    state.numPages = doc.numPages;
-    state.docName = name || 'Document.pdf';
-    state.docKey = `${state.docName.toLowerCase()}::${size || bytes.byteLength}`;
-    el.docTitle.textContent = state.docName;
-    el.emptyState.classList.add('hidden');
-    el.bottomBar.classList.remove('hidden');
+    const docKey = `${String(name || 'Document.pdf').toLowerCase()}::${size || bytes.byteLength}`;
+    const existing = state.tabs.find((t) => t.docKey === docKey);
+    if (existing) { switchTab(existing.id); return; }
 
-    const saved = state.positions[state.docKey];
-    state.zoom = saved?.zoom || (await computeFitScale());
+    const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+    const saved = state.positions[docKey];
+    const tab = {
+      id: uid(),
+      docKey,
+      name: name || 'Document.pdf',
+      pdfDoc: doc,
+      numPages: doc.numPages,
+      zoom: 1,
+      scrollTop: saved?.scrollTop || 0,
+      scrollLeft: 0,
+      annotations: loadAnnotations(docKey),
+      undoStack: []
+    };
+    tab.zoom = saved?.zoom || (await computeFitScale(tab));
+    state.tabs.push(tab);
+    state.activeTabId = tab.id;
+    el.docTitle.textContent = tab.name;
+    renderTabs();
     await renderPdf();
-    if (saved?.scrollTop) {
-      el.viewport.scrollTop = saved.scrollTop;
-      updatePageIndicator();
-    }
   } catch (err) {
     toast(`Could not open PDF: ${err.message}`, 2800);
   }
 }
 
+// Smooth two-finger pinch-to-zoom ONLY on the PDF viewport (menus stay fixed!)
+let pinchStartDist = 0;
+let pinchBaseZoom = 1;
+let pinchScale = 1;
+el.viewport.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2) {
+    const tab = getTab();
+    if (!tab) return;
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    pinchStartDist = Math.hypot(dx, dy);
+    pinchBaseZoom = tab.zoom;
+    pinchScale = 1;
+  }
+}, { passive: true });
+el.viewport.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 2 && pinchStartDist > 0) {
+    e.preventDefault();
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.hypot(dx, dy);
+    pinchScale = Math.max(0.4, Math.min(3.0, dist / pinchStartDist));
+    el.pagesContainer.style.transform = `scale(${pinchScale})`;
+  }
+}, { passive: false });
+el.viewport.addEventListener('touchend', (e) => {
+  if (pinchStartDist > 0 && e.touches.length < 2) {
+    const tab = getTab();
+    const nextZoom = Math.max(0.35, Math.min(3.5, +(pinchBaseZoom * pinchScale).toFixed(2)));
+    pinchStartDist = 0;
+    el.pagesContainer.style.transform = '';
+    if (tab && Math.abs(nextZoom - tab.zoom) > 0.04) {
+      const ratio = nextZoom / tab.zoom;
+      tab.scrollTop = el.viewport.scrollTop * ratio;
+      tab.zoom = nextZoom;
+      renderPdf();
+    }
+  }
+});
+
+// Check for PDFs opened via Android "Open with → Exception PDF"
+function checkIncomingAndroidPdf() {
+  if (!window.AndroidPdfBridge) return;
+  try {
+    const raw = window.AndroidPdfBridge.consumePendingPdf();
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.base64) return;
+    const bin = atob(parsed.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    openPdfBytes(bytes, parsed.name || 'Document.pdf', bytes.byteLength);
+  } catch (err) {
+    toast('Open error: ' + err.message, 2500);
+  }
+}
+window.addEventListener('exception-pdf-intent', checkIncomingAndroidPdf);
+document.addEventListener('resume', checkIncomingAndroidPdf);
+
+// Tool & Color Events
+el.toolBar.querySelectorAll('.m-tool[data-tool]').forEach((btn) => {
+  btn.onclick = () => {
+    state.tool = btn.dataset.tool;
+    applyThemeAndTool();
+  };
+});
+document.querySelectorAll('.c-swatch').forEach((sw) => {
+  sw.onclick = () => {
+    document.querySelectorAll('.c-swatch').forEach((x) => x.classList.remove('active'));
+    sw.classList.add('active');
+    if (state.tool === 'hl') state.hlColor = sw.dataset.color;
+    else state.penColor = sw.dataset.color;
+    applyThemeAndTool();
+  };
+});
+el.btnUndo.onclick = () => {
+  const tab = getTab();
+  if (!tab || !tab.undoStack.length) return;
+  tab.annotations = JSON.parse(tab.undoStack.pop());
+  saveAnnotations(tab);
+  el.pagesContainer.querySelectorAll('.pdf-page-wrapper').forEach((w) => {
+    const p = parseInt(w.dataset.page, 10);
+    redrawPageOverlay(tab, p, w.querySelector('canvas.ink-canvas'), w.querySelector('.notes-layer'));
+  });
+  toast('Undo');
+};
+
+// Bookmarks Sheet
 function renderBookmarksSheet() {
-  if (!state.docKey) return;
+  const tab = getTab();
+  if (!tab) return;
   const cur = getCurrentPage();
-  const list = (state.bookmarks[state.docKey] || []).slice().sort((a, b) => a.page - b.page);
+  const list = (state.bookmarks[tab.docKey] || []).slice().sort((a, b) => a.page - b.page);
   const existing = list.find((b) => b.page === cur);
   el.bmTitle.textContent = `Bookmarks · Slide ${cur}`;
   el.bmInput.value = existing ? existing.label : '';
@@ -224,13 +586,10 @@ function renderBookmarksSheet() {
     row.className = 'bm-row';
     row.innerHTML = `<span class="bm-pill">p.${bm.page}</span><span class="bm-label"></span><button class="bm-del" aria-label="Delete">×</button>`;
     row.querySelector('.bm-label').textContent = bm.label;
-    row.onclick = () => {
-      el.sheetBookmarks.classList.add('hidden');
-      jumpToPage(bm.page);
-    };
+    row.onclick = () => { el.sheetBookmarks.classList.add('hidden'); jumpToPage(bm.page); };
     row.querySelector('.bm-del').onclick = (e) => {
       e.stopPropagation();
-      state.bookmarks[state.docKey] = (state.bookmarks[state.docKey] || []).filter((x) => x.page !== bm.page);
+      state.bookmarks[tab.docKey] = (state.bookmarks[tab.docKey] || []).filter((x) => x.page !== bm.page);
       localStorage.setItem('ex_bookmarks', JSON.stringify(state.bookmarks));
       updateBookmarkIcon();
       renderBookmarksSheet();
@@ -245,8 +604,7 @@ async function translateToArabic(text) {
   el.trSource.value = txt;
   el.trResult.textContent = 'جاري الترجمة...';
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(txt.slice(0, 4000))}`;
-    const res = await fetch(url);
+    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(txt.slice(0, 4000))}`);
     if (res.ok) {
       const data = await res.json();
       const out = Array.isArray(data?.[0]) ? data[0].map((s) => s?.[0] || '').join('') : '';
@@ -262,65 +620,71 @@ async function translateToArabic(text) {
   }
 }
 
-// Events
-el.btnOpen.onclick = () => el.fileInput.click();
-el.btnEmptyOpen.onclick = () => el.fileInput.click();
+// Header & Footer Events
+const triggerOpen = () => el.fileInput.click();
+el.btnOpen.onclick = triggerOpen;
+el.btnEmptyOpen.onclick = triggerOpen;
+el.btnAddTab.onclick = triggerOpen;
 el.fileInput.onchange = async () => {
-  const file = el.fileInput.files?.[0];
-  if (!file) return;
-  const buf = await file.arrayBuffer();
-  await openPdfBytes(new Uint8Array(buf), file.name, file.size);
+  const files = Array.from(el.fileInput.files || []);
+  for (const f of files) {
+    const buf = await f.arrayBuffer();
+    await openPdfBytes(new Uint8Array(buf), f.name, f.size);
+  }
   el.fileInput.value = '';
 };
 
 el.btnDual.onclick = async () => {
   state.dualMode = !state.dualMode;
-  applyTheme();
-  if (state.pdfDoc) {
-    state.zoom = await computeFitScale();
-    renderPdf();
-  }
-  toast(state.dualMode ? 'Side-by-Side View' : 'Single Column View');
+  applyThemeAndTool();
+  const tab = getTab();
+  if (tab) { tab.zoom = await computeFitScale(tab); renderPdf(); }
+  toast(state.dualMode ? 'Side-by-Side View' : 'Single Column');
 };
-
-el.btnInvert.onclick = () => {
-  state.invertPdf = !state.invertPdf;
-  applyTheme();
-};
-
+el.btnInvert.onclick = () => { state.invertPdf = !state.invertPdf; applyThemeAndTool(); };
 el.btnTheme.onclick = () => {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('ex_theme', state.theme);
-  applyTheme();
+  applyThemeAndTool();
 };
-
 el.btnPrev.onclick = () => jumpToPage(getCurrentPage() - 1);
 el.btnNext.onclick = () => jumpToPage(getCurrentPage() + 1);
 el.pagePill.onclick = () => {
-  if (!state.pdfDoc) return;
-  const ans = prompt(`Jump to page (1 - ${state.numPages}):`, String(getCurrentPage()));
-  const n = parseInt(ans, 10);
+  const tab = getTab();
+  if (!tab) return;
+  const n = parseInt(prompt(`Jump to page (1 - ${tab.numPages}):`, String(getCurrentPage())), 10);
   if (Number.isFinite(n)) jumpToPage(n);
 };
-
-el.btnZoomOut.onclick = () => { state.zoom = Math.max(0.35, +(state.zoom - 0.15).toFixed(2)); renderPdf(); };
-el.btnZoomIn.onclick = () => { state.zoom = Math.min(3.5, +(state.zoom + 0.15).toFixed(2)); renderPdf(); };
-el.btnZoomFit.onclick = async () => { state.zoom = await computeFitScale(); renderPdf(); };
+el.btnZoomOut.onclick = () => {
+  const tab = getTab(); if (!tab) return;
+  tab.zoom = Math.max(0.35, +(tab.zoom - 0.15).toFixed(2));
+  renderPdf();
+};
+el.btnZoomIn.onclick = () => {
+  const tab = getTab(); if (!tab) return;
+  tab.zoom = Math.min(3.5, +(tab.zoom + 0.15).toFixed(2));
+  renderPdf();
+};
+el.btnZoomFit.onclick = async () => {
+  const tab = getTab(); if (!tab) return;
+  tab.zoom = await computeFitScale(tab);
+  renderPdf();
+};
 
 el.btnBookmark.onclick = () => {
-  if (!state.pdfDoc) { toast('Open a PDF first'); return; }
+  if (!getTab()) { toast('Open a PDF first'); return; }
   renderBookmarksSheet();
   el.sheetBookmarks.classList.remove('hidden');
 };
 el.bmClose.onclick = () => el.sheetBookmarks.classList.add('hidden');
 el.sheetBookmarks.onclick = (e) => { if (e.target === el.sheetBookmarks) el.sheetBookmarks.classList.add('hidden'); };
 el.bmSave.onclick = () => {
-  if (!state.docKey) return;
+  const tab = getTab(); if (!tab) return;
   const cur = getCurrentPage();
   const label = el.bmInput.value.trim() || `Slide ${cur}`;
-  const list = (state.bookmarks[state.docKey] || []).filter((b) => b.page !== cur);
+  const list = (state.bookmarks[tab.docKey] || []).filter((b) => b.page !== cur);
   list.push({ page: cur, label });
-  state.bookmarks[state.docKey] = list;
+  state.bookmarks[tab.docKey] = list;
   localStorage.setItem('ex_bookmarks', JSON.stringify(state.bookmarks));
   updateBookmarkIcon(cur);
   renderBookmarksSheet();
@@ -350,4 +714,5 @@ el.viewport.addEventListener('scroll', () => {
   });
 }, { passive: true });
 
-applyTheme();
+applyThemeAndTool();
+checkIncomingAndroidPdf();

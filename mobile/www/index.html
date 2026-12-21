@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1a1a1a" />
   <title>Exception PDF</title>
   <link rel="manifest" href="manifest.json" />
@@ -10,46 +10,75 @@
 </head>
 <body>
   <div id="app">
-    <!-- Top Header -->
+    <!-- Fixed Top Header -->
     <header id="top-bar">
       <button id="btn-open" class="icon-btn" title="Open PDF" aria-label="Open PDF">
-        <svg viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.17a1.5 1.5 0 0 1 1.06.44l1.12 1.12H16A1.5 1.5 0 0 1 17.5 7v7.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z"/></svg>
+        <svg viewBox="0 0 20 20" width="19" height="19"><path fill="currentColor" d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.17a1.5 1.5 0 0 1 1.06.44l1.12 1.12H16A1.5 1.5 0 0 1 17.5 7v7.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z"/></svg>
       </button>
       <div id="doc-title" class="doc-title">Exception PDF</div>
       <button id="btn-bookmark" class="icon-btn" title="Bookmarks" aria-label="Bookmarks">
-        <svg id="bm-outline" viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" d="M5.5 2.5A1.5 1.5 0 0 0 4 4v13.2a.6.6 0 0 0 .95.48L10 14.05l5.05 3.63a.6.6 0 0 0 .95-.48V4a1.5 1.5 0 0 0-1.5-1.5h-9Zm0 1.5h9v11.7l-4.13-2.97a.6.6 0 0 0-.74 0L5.5 15.7V4Z"/></svg>
-        <svg id="bm-filled" viewBox="0 0 20 20" width="20" height="20" class="hidden"><path fill="currentColor" d="M5.5 2.5A1.5 1.5 0 0 0 4 4v13.2a.6.6 0 0 0 .95.48L10 14.05l5.05 3.63a.6.6 0 0 0 .95-.48V4a1.5 1.5 0 0 0-1.5-1.5h-9Z"/></svg>
+        <svg id="bm-outline" viewBox="0 0 20 20" width="19" height="19"><path fill="currentColor" d="M5.5 2.5A1.5 1.5 0 0 0 4 4v13.2a.6.6 0 0 0 .95.48L10 14.05l5.05 3.63a.6.6 0 0 0 .95-.48V4a1.5 1.5 0 0 0-1.5-1.5h-9Zm0 1.5h9v11.7l-4.13-2.97a.6.6 0 0 0-.74 0L5.5 15.7V4Z"/></svg>
+        <svg id="bm-filled" viewBox="0 0 20 20" width="19" height="19" class="hidden"><path fill="currentColor" d="M5.5 2.5A1.5 1.5 0 0 0 4 4v13.2a.6.6 0 0 0 .95.48L10 14.05l5.05 3.63a.6.6 0 0 0 .95-.48V4a1.5 1.5 0 0 0-1.5-1.5h-9Z"/></svg>
       </button>
       <button id="btn-dual" class="icon-btn" title="Side-by-Side View" aria-label="Side-by-Side View">
-        <svg viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-11Zm1.5-.1a.1.1 0 0 0-.1.1v11a.1.1 0 0 0 .1.1h4.8V4.4H4.5Zm6.2 0v11.2h4.8a.1.1 0 0 0 .1-.1v-11a.1.1 0 0 0-.1-.1h-4.8Z"/></svg>
+        <svg viewBox="0 0 20 20" width="19" height="19"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-11Zm1.5-.1a.1.1 0 0 0-.1.1v11a.1.1 0 0 0 .1.1h4.8V4.4H4.5Zm6.2 0v11.2h4.8a.1.1 0 0 0 .1-.1v-11a.1.1 0 0 0-.1-.1h-4.8Z"/></svg>
       </button>
       <button id="btn-translate" class="icon-btn" title="Translate to Arabic" aria-label="Translate to Arabic">
-        <svg viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h6A1.5 1.5 0 0 1 12 4.5v1.6h-1.4V4.5a.1.1 0 0 0-.1-.1h-6a.1.1 0 0 0-.1.1v6a.1.1 0 0 0 .1.1H6v1.4H4.5A1.5 1.5 0 0 1 3 10.5v-6Zm4.2.5v1.3H5.5v1.1h1.3v.2c-.1 1-.6 1.9-1.4 2.6l.8.8c.7-.6 1.2-1.4 1.5-2.2.3.7.8 1.3 1.4 1.8l.8-.8c-.6-.4-1.1-1-1.3-1.7v-.7h1.4V6.3H8.4V5H7.2Zm3.3 3h5A1.5 1.5 0 0 1 17 9.5v6a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 9 15.5v-6A1.5 1.5 0 0 1 10.5 8Zm1.7 1.8-1.9 5h1.2l.4-1.1h2l.4 1.1h1.2l-1.9-5h-1.4Zm.7 1.4.6 1.6h-1.2l.6-1.6Z"/></svg>
+        <svg viewBox="0 0 20 20" width="19" height="19"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h6A1.5 1.5 0 0 1 12 4.5v1.6h-1.4V4.5a.1.1 0 0 0-.1-.1h-6a.1.1 0 0 0-.1.1v6a.1.1 0 0 0 .1.1H6v1.4H4.5A1.5 1.5 0 0 1 3 10.5v-6Zm4.2.5v1.3H5.5v1.1h1.3v.2c-.1 1-.6 1.9-1.4 2.6l.8.8c.7-.6 1.2-1.4 1.5-2.2.3.7.8 1.3 1.4 1.8l.8-.8c-.6-.4-1.1-1-1.3-1.7v-.7h1.4V6.3H8.4V5H7.2Zm3.3 3h5A1.5 1.5 0 0 1 17 9.5v6a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 9 15.5v-6A1.5 1.5 0 0 1 10.5 8Zm1.7 1.8-1.9 5h1.2l.4-1.1h2l.4 1.1h1.2l-1.9-5h-1.4Zm.7 1.4.6 1.6h-1.2l.6-1.6Z"/></svg>
       </button>
       <button id="btn-invert" class="icon-btn" title="Dark Page Mode" aria-label="Dark Page Mode">
-        <svg viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 1.5a6.5 6.5 0 0 1 0 13v-13Z"/></svg>
+        <svg viewBox="0 0 20 20" width="19" height="19"><path fill="currentColor" d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 1.5a6.5 6.5 0 0 1 0 13v-13Z"/></svg>
       </button>
       <button id="btn-theme" class="icon-btn" title="Light / Dark Theme" aria-label="Toggle Theme">
-        <svg viewBox="0 0 20 20" width="20" height="20"><path fill="currentColor" d="M10.4 2.1a.5.5 0 0 0-.55.72A6 6 0 0 1 14.5 12.6a6 6 0 0 1-7.4 1.32.5.5 0 0 0-.7.63A7.5 7.5 0 1 0 10.4 2.1Z"/></svg>
+        <svg viewBox="0 0 20 20" width="19" height="19"><path fill="currentColor" d="M10.4 2.1a.5.5 0 0 0-.55.72A6 6 0 0 1 14.5 12.6a6 6 0 0 1-7.4 1.32.5.5 0 0 0-.7.63A7.5 7.5 0 1 0 10.4 2.1Z"/></svg>
       </button>
     </header>
 
-    <input id="file-input" type="file" accept="application/pdf,.pdf" hidden />
+    <!-- Scrollable Multi-Tab Strip -->
+    <div id="tab-strip" class="hidden">
+      <div id="tabs-list"></div>
+      <button id="btn-add-tab" class="tab-add-btn" aria-label="Open another PDF">+</button>
+    </div>
 
-    <!-- Main Scrollable PDF Viewer -->
+    <!-- Compact Fixed Editing Toolbar -->
+    <div id="tool-bar" class="hidden">
+      <button class="m-tool active" data-tool="scroll" aria-label="Scroll">✋</button>
+      <button class="m-tool" data-tool="pen" aria-label="Pen">
+        <span class="dot" id="pen-dot" style="background:#2563eb"></span>✎
+      </button>
+      <button class="m-tool" data-tool="hl" aria-label="Highlighter">
+        <span class="dot" id="hl-dot" style="background:#facc15"></span>🖍
+      </button>
+      <button class="m-tool" data-tool="eraser" aria-label="Eraser">⌫</button>
+      <button class="m-tool" data-tool="text" aria-label="Text">T</button>
+      <div class="tb-sep"></div>
+      <button id="btn-undo" class="m-tool" aria-label="Undo">↶</button>
+      <div class="tb-sep"></div>
+      <div id="color-strip" class="color-strip">
+        <button class="c-swatch active" data-color="#111827" style="background:#111827"></button>
+        <button class="c-swatch" data-color="#2563eb" style="background:#2563eb"></button>
+        <button class="c-swatch" data-color="#dc2626" style="background:#dc2626"></button>
+        <button class="c-swatch" data-color="#16a34a" style="background:#16a34a"></button>
+        <button class="c-swatch" data-color="#facc15" style="background:#facc15"></button>
+      </div>
+    </div>
+
+    <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+
+    <!-- Scrollable & Pinch-Zoomable PDF Viewport -->
     <main id="viewport">
       <div id="empty-state">
         <div class="empty-card">
           <svg viewBox="0 0 48 48" width="52" height="52"><path fill="currentColor" opacity="0.2" d="M12 6h16l10 10v26a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><path fill="currentColor" d="M12 5a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3V15.5L28.5 5H12Zm0 2h15v10h10v25a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm17 1.4L36.6 15H29V8.4Z"/></svg>
           <h2>Exception PDF</h2>
-          <p>Crisp mobile PDF viewer with side-by-side slides, bookmarks, dark page mode, and Arabic translation.</p>
+          <p>Crisp mobile PDF viewer with tabs, pinch-to-zoom, drawing tools, bookmarks, side-by-side slides, and Arabic translation.</p>
           <button id="btn-empty-open" class="primary-btn">Open PDF File</button>
         </div>
       </div>
       <div id="pages-container"></div>
     </main>
 
-    <!-- Bottom Pill Bar (Page Counter + Zoom) -->
+    <!-- Fixed Bottom Pill Bar (Page Counter + Zoom) -->
     <footer id="bottom-bar" class="hidden">
       <button id="btn-prev" class="pill-btn" aria-label="Previous page">‹</button>
       <button id="page-pill" class="page-pill" title="Jump to page">

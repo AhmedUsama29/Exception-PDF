@@ -30,6 +30,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  touch-action: manipulation;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -39,41 +40,42 @@ html, body {
 .hidden { display: none !important; }
 
 #app {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
+  overflow: hidden;
 }
 
-/* Top Bar */
+/* Fixed Top Bar */
 #top-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  min-height: 52px;
-  padding: env(safe-area-inset-top) 6px 0;
+  gap: 1px;
+  min-height: 48px;
+  padding: env(safe-area-inset-top) 4px 0;
   background: var(--bar);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  z-index: 20;
+  z-index: 40;
 }
 
 .doc-title {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 6px;
+  padding: 0 4px;
 }
 
 .icon-btn {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border: none;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text);
   display: inline-flex;
@@ -86,15 +88,158 @@ html, body {
 .icon-btn.active { background: var(--accent-soft); color: var(--accent); }
 .icon-btn.is-bookmarked { color: var(--gold); }
 
+/* Multi-Tab Strip */
+#tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  z-index: 39;
+}
+
+#tabs-list {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#tabs-list::-webkit-scrollbar { display: none; }
+
+.m-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 150px;
+  padding: 0 8px 0 10px;
+  border-radius: 7px;
+  background: var(--input);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.m-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.m-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-tab-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.tab-add-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 7px;
+  background: var(--input);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Compact Editing Toolbar */
+#tool-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 6px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  z-index: 38;
+}
+
+#tool-bar::-webkit-scrollbar { display: none; }
+
+.m-tool {
+  height: 28px;
+  min-width: 30px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.m-tool.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.tb-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.color-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.c-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  flex-shrink: 0;
+}
+
+.c-swatch.active {
+  border-color: var(--text);
+  transform: scale(1.12);
+}
+
 /* Viewport */
 #viewport {
   flex: 1;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   padding: 10px 8px 88px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  position: relative;
 }
 
 #pages-container {
@@ -102,7 +247,9 @@ html, body {
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
+  transform-origin: top left;
 }
 
 #pages-container.dual-mode {
@@ -121,14 +268,36 @@ html, body {
   flex-shrink: 0;
 }
 
-.pdf-page-wrapper canvas {
+.pdf-page-wrapper canvas.pdf-canvas {
   display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
 
-#viewport.invert-pages .pdf-page-wrapper canvas {
+#viewport.invert-pages .pdf-page-wrapper canvas.pdf-canvas {
   filter: invert(0.88) hue-rotate(180deg);
+}
+
+.pdf-page-wrapper canvas.ink-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  touch-action: none;
+  pointer-events: none;
+}
+
+#viewport.tool-pen canvas.ink-canvas,
+#viewport.tool-hl canvas.ink-canvas,
+#viewport.tool-eraser canvas.ink-canvas,
+#viewport.tool-text canvas.ink-canvas {
+  pointer-events: auto;
+}
+
+#viewport.tool-text canvas.ink-canvas {
+  z-index: 2;
 }
 
 /* Selectable PDF text layer */
@@ -140,7 +309,13 @@ html, body {
   text-size-adjust: none;
   transform-origin: 0 0;
   user-select: text;
-  z-index: 2;
+  z-index: 1;
+  pointer-events: auto;
+}
+
+#viewport:not(.tool-scroll) .textLayer {
+  pointer-events: none;
+  user-select: none;
 }
 
 .textLayer :is(span, br) {
@@ -154,6 +329,36 @@ html, body {
   background: rgba(37, 99, 235, 0.35);
 }
 
+/* Editable text notes layer */
+.notes-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.m-text-note {
+  position: absolute;
+  min-width: 48px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  outline: none;
+  border: 1px dashed rgba(37, 99, 235, 0.65);
+  background: rgba(255, 255, 255, 0.78);
+  pointer-events: auto;
+  user-select: text;
+}
+
+#viewport.tool-pen .m-text-note,
+#viewport.tool-hl .m-text-note,
+#viewport.tool-eraser .m-text-note {
+  pointer-events: none;
+}
+
 .page-badge {
   position: absolute;
   bottom: 6px;
@@ -165,12 +370,13 @@ html, body {
   font-size: 10px;
   font-weight: 600;
   pointer-events: none;
-  z-index: 3;
+  z-index: 5;
 }
 
 /* Empty State */
 #empty-state {
   flex: 1;
+  min-height: 70vh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -206,10 +412,10 @@ html, body {
 .primary-btn { background: var(--accent); color: #fff; }
 .secondary-btn { background: var(--input); color: var(--text); border: 1px solid var(--border); }
 
-/* Floating Bottom Pill */
+/* Fixed Bottom Pill */
 #bottom-bar {
   position: fixed;
-  bottom: calc(14px + env(safe-area-inset-bottom));
+  bottom: calc(12px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -220,7 +426,7 @@ html, body {
   background: var(--card);
   border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  z-index: 30;
+  z-index: 45;
 }
 
 .pill-btn {
@@ -255,7 +461,7 @@ html, body {
   margin: 0 4px;
 }
 
-/* Bottom Sheets (Bookmarks & Translate) */
+/* Bottom Sheets */
 .sheet {
   position: fixed;
   inset: 0;
@@ -263,7 +469,7 @@ html, body {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  z-index: 50;
+  z-index: 60;
 }
 
 .sheet-card {
@@ -286,10 +492,7 @@ html, body {
   font-weight: 700;
 }
 
-.bm-editor {
-  display: flex;
-  gap: 8px;
-}
+.bm-editor { display: flex; gap: 8px; }
 
 #bm-input {
   flex: 1;
@@ -361,7 +564,7 @@ html, body {
 
 #toast {
   position: fixed;
-  top: calc(64px + env(safe-area-inset-top));
+  top: calc(122px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 14px;
@@ -370,5 +573,5 @@ html, body {
   color: #fff;
   font-size: 12.5px;
   font-weight: 600;
-  z-index: 60;
+  z-index: 70;
 }
