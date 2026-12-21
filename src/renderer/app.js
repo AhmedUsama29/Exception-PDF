@@ -84,6 +84,7 @@ const state = {
   tabs: [], // { id, path, name, pdfDoc, numPages, zoom, scrollTop, scrollLeft, groupId, annotations, dirty, undoStack, redoStack }
   groups: [], // { id, name, color, collapsed }
   readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
+  bookmarks: {}, // { [lowercasePath]: [{ pageNum, pageKey, label, createdAt }] }
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -161,6 +162,17 @@ const el = {
   themeIconSun: document.getElementById('theme-icon-sun'),
   btnPrevPage: document.getElementById('btn-prev-page'),
   btnNextPage: document.getElementById('btn-next-page'),
+  btnBookmark: document.getElementById('btn-bookmark'),
+  bmIconOutline: document.getElementById('bm-icon-outline'),
+  bmIconFilled: document.getElementById('bm-icon-filled'),
+  bmCount: document.getElementById('bm-count'),
+  popoverBookmarks: document.getElementById('popover-bookmarks'),
+  bmHeaderTitle: document.getElementById('bm-header-title'),
+  bmClose: document.getElementById('bm-close'),
+  bmLabelInput: document.getElementById('bm-label-input'),
+  bmSaveBtn: document.getElementById('bm-save-btn'),
+  bmRemoveBtn: document.getElementById('bm-remove-btn'),
+  bmList: document.getElementById('bm-list'),
   pageInput: document.getElementById('page-input'),
   pageCount: document.getElementById('page-count'),
   toolScroll: document.getElementById('tool-scroll'),
@@ -352,6 +364,7 @@ async function saveConfig() {
     shortcuts: state.shortcuts,
     groups: state.groups,
     readingPositions: state.readingPositions,
+    bookmarks: state.bookmarks,
     openTabs: state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom })),
     activePath: active?.path || null
   };
@@ -436,6 +449,7 @@ function closePopovers() {
   el.popoverNewTab.classList.add('hidden');
   el.popoverAudio.classList.add('hidden');
   el.popoverTranslate?.classList.add('hidden');
+  el.popoverBookmarks?.classList.add('hidden');
 }
 
 function positionPopover(popover, anchorBtn) {
@@ -2400,6 +2414,7 @@ function updateCurrentPageIndicator() {
   if (document.activeElement !== el.pageInput) {
     el.pageInput.value = String(current);
   }
+  updateBookmarkButtonState(current);
 }
 
 el.viewport.addEventListener('scroll', () => {
@@ -2415,6 +2430,7 @@ function jumpToPage(num) {
     const vpRect = el.viewport.getBoundingClientRect();
     const wRect = w.getBoundingClientRect();
     el.viewport.scrollTop = Math.max(0, el.viewport.scrollTop + (wRect.top - vpRect.top) - 16);
+    updateCurrentPageIndicator();
   }
 }
 
@@ -3540,6 +3556,7 @@ document.addEventListener('selectionchange', () => {
 });
 el.viewport.addEventListener('scroll', () => {
   hideSelectionBar();
+  updateCurrentPageIndicator();
   const active = getActiveTab();
   if (!active || !active.path) return;
   active.scrollTop = el.viewport.scrollTop;
@@ -3682,6 +3699,172 @@ el.trCopy.addEventListener('click', () => {
   if (!txt || el.trResult.classList.contains('is-muted')) return;
   window.api.copyText(txt);
   showToast('Translation copied');
+});
+
+// ===== Slide Bookmarks / Starred Pages =====
+function getTabBookmarkKey(tab) {
+  return tab?.path ? tab.path.toLowerCase() : null;
+}
+
+function getTabBookmarks(tab) {
+  const key = getTabBookmarkKey(tab);
+  if (!key) return [];
+  const list = state.bookmarks[key];
+  return Array.isArray(list) ? list : [];
+}
+
+function getCurrentPageNum() {
+  const val = parseInt(el.pageInput.value, 10);
+  return Number.isFinite(val) && val > 0 ? val : 1;
+}
+
+function updateBookmarkButtonState(pageNum = null) {
+  if (!el.btnBookmark) return;
+  const tab = getActiveTab();
+  if (!tab || !tab.path) {
+    el.btnBookmark.classList.remove('is-bookmarked');
+    el.bmIconOutline.classList.remove('hidden');
+    el.bmIconFilled.classList.add('hidden');
+    el.bmCount.classList.add('hidden');
+    return;
+  }
+  const cur = pageNum || getCurrentPageNum();
+  const list = getTabBookmarks(tab);
+  const isBm = list.some((b) => b.pageNum === cur);
+  el.btnBookmark.classList.toggle('is-bookmarked', isBm);
+  el.bmIconOutline.classList.toggle('hidden', isBm);
+  el.bmIconFilled.classList.toggle('hidden', !isBm);
+  el.bmCount.textContent = String(list.length);
+  el.bmCount.classList.toggle('hidden', list.length === 0);
+}
+
+function renderBookmarksPopover() {
+  const tab = getActiveTab();
+  if (!tab) return;
+  const cur = getCurrentPageNum();
+  const list = getTabBookmarks(tab).slice().sort((a, b) => a.pageNum - b.pageNum);
+  const existing = list.find((b) => b.pageNum === cur);
+
+  el.bmHeaderTitle.textContent = `Bookmarks · Slide ${cur}`;
+  el.bmLabelInput.value = existing ? existing.label : '';
+  el.bmSaveBtn.textContent = existing ? 'Update' : 'Save';
+  el.bmRemoveBtn.classList.toggle('hidden', !existing);
+
+  el.bmList.innerHTML = '';
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'bm-empty';
+    empty.textContent = 'No bookmarked slides yet. Name slide ' + cur + ' above!';
+    el.bmList.appendChild(empty);
+    return;
+  }
+
+  for (const bm of list) {
+    const row = document.createElement('div');
+    row.className = `bm-item${bm.pageNum === cur ? ' is-current' : ''}`;
+    row.title = `Jump to slide ${bm.pageNum}`;
+
+    const pill = document.createElement('span');
+    pill.className = 'bm-page-pill';
+    pill.textContent = `p. ${bm.pageNum}`;
+
+    const label = document.createElement('span');
+    label.className = 'bm-item-label';
+    label.textContent = bm.label || `Slide ${bm.pageNum}`;
+
+    const del = document.createElement('button');
+    del.className = 'bm-item-del';
+    del.type = 'button';
+    del.title = 'Remove bookmark';
+    del.textContent = '×';
+    del.onclick = (e) => {
+      e.stopPropagation();
+      const key = getTabBookmarkKey(tab);
+      if (!key) return;
+      state.bookmarks[key] = getTabBookmarks(tab).filter((x) => x.pageNum !== bm.pageNum);
+      if (state.bookmarks[key].length === 0) delete state.bookmarks[key];
+      updateBookmarkButtonState();
+      renderBookmarksPopover();
+      saveConfig();
+    };
+
+    row.onclick = () => {
+      el.popoverBookmarks.classList.add('hidden');
+      jumpToPage(bm.pageNum);
+    };
+
+    row.appendChild(pill);
+    row.appendChild(label);
+    row.appendChild(del);
+    el.bmList.appendChild(row);
+  }
+}
+
+function saveCurrentBookmark() {
+  const tab = getActiveTab();
+  const key = getTabBookmarkKey(tab);
+  if (!tab || !key) {
+    showToast('Save the notebook first to bookmark slides');
+    return;
+  }
+  const cur = getCurrentPageNum();
+  const label = el.bmLabelInput.value.trim() || `Slide ${cur}`;
+  const list = getTabBookmarks(tab).filter((b) => b.pageNum !== cur);
+  const planItem = tab.pagePlan[cur - 1];
+  list.push({
+    pageNum: cur,
+    pageKey: planItem?.key || `pdf:${cur}`,
+    label,
+    createdAt: Date.now()
+  });
+  list.sort((a, b) => a.pageNum - b.pageNum);
+  state.bookmarks[key] = list;
+  updateBookmarkButtonState(cur);
+  renderBookmarksPopover();
+  saveConfig();
+  showToast(`Bookmarked slide ${cur}: ${label}`);
+}
+
+el.popoverBookmarks?.addEventListener('pointerdown', (e) => e.stopPropagation());
+el.btnBookmark?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const tab = getActiveTab();
+  if (!tab || !tab.path) {
+    showToast('Open a PDF to bookmark slides');
+    return;
+  }
+  const wasOpen = !el.popoverBookmarks.classList.contains('hidden');
+  closePopovers();
+  if (wasOpen) return;
+  const rect = el.btnBookmark.getBoundingClientRect();
+  el.popoverBookmarks.style.top = `${rect.bottom + 8}px`;
+  el.popoverBookmarks.style.left = `${Math.max(165, Math.min(window.innerWidth - 165, rect.left + rect.width / 2))}px`;
+  renderBookmarksPopover();
+  el.popoverBookmarks.classList.remove('hidden');
+  setTimeout(() => {
+    el.bmLabelInput.focus();
+    el.bmLabelInput.select();
+  }, 20);
+});
+el.bmClose?.addEventListener('click', () => el.popoverBookmarks.classList.add('hidden'));
+el.bmSaveBtn?.addEventListener('click', saveCurrentBookmark);
+el.bmLabelInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    saveCurrentBookmark();
+  }
+});
+el.bmRemoveBtn?.addEventListener('click', () => {
+  const tab = getActiveTab();
+  const key = getTabBookmarkKey(tab);
+  if (!tab || !key) return;
+  const cur = getCurrentPageNum();
+  state.bookmarks[key] = getTabBookmarks(tab).filter((b) => b.pageNum !== cur);
+  if (state.bookmarks[key].length === 0) delete state.bookmarks[key];
+  updateBookmarkButtonState(cur);
+  renderBookmarksPopover();
+  saveConfig();
+  showToast(`Removed bookmark from slide ${cur}`);
 });
 
 // ===== Split Screen (2 PDFs or PDF + Notebook side-by-side!) =====
@@ -3865,6 +4048,9 @@ async function init() {
     if (Array.isArray(cfg.groups)) state.groups = cfg.groups;
     if (cfg.readingPositions && typeof cfg.readingPositions === 'object') {
       state.readingPositions = { ...cfg.readingPositions };
+    }
+    if (cfg.bookmarks && typeof cfg.bookmarks === 'object') {
+      state.bookmarks = { ...cfg.bookmarks };
     }
   }
 

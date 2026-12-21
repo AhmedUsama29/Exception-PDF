@@ -1,0 +1,8 @@
+{
+  "name": "Exception PDF",
+  "short_name": "Exception PDF",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#171717",
+  "theme_color": "#1a1a1a"
+}

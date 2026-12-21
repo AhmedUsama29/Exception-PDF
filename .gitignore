@@ -6,3 +6,6 @@ node_modules/
 Thumbs.db
 InkPDF.vbs
 AhmedPDF.vbs
+mobile/node_modules/
+mobile/android/
+mobile/www/vendor/

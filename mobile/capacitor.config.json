@@ -1,0 +1,9 @@
+{
+  "appId": "com.exceptionpdf.viewer",
+  "appName": "Exception PDF",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#171717",
+    "allowMixedContent": true
+  }
+}
