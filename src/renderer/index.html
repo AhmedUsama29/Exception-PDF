@@ -47,6 +47,12 @@
         </button>
       </div>
 
+      <button id="btn-split" class="icon-btn" title="Split Screen (2 PDFs or PDF + Notebook side-by-side)">
+        <svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-11Zm1.5-.1a.1.1 0 0 0-.1.1v11a.1.1 0 0 0 .1.1h4.8V4.4H4.5Zm6.2 0v11.2h4.8a.1.1 0 0 0 .1-.1v-11a.1.1 0 0 0-.1-.1h-4.8Z"/></svg>
+      </button>
+      <button id="btn-translate" class="icon-btn" title="Translate to Arabic (ترجمة للعربي)">
+        <svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h6A1.5 1.5 0 0 1 12 4.5v1.6h-1.4V4.5a.1.1 0 0 0-.1-.1h-6a.1.1 0 0 0-.1.1v6a.1.1 0 0 0 .1.1H6v1.4H4.5A1.5 1.5 0 0 1 3 10.5v-6Zm4.2.5v1.3H5.5v1.1h1.3v.2c-.1 1-.6 1.9-1.4 2.6l.8.8c.7-.6 1.2-1.4 1.5-2.2.3.7.8 1.3 1.4 1.8l.8-.8c-.6-.4-1.1-1-1.3-1.7v-.7h1.4V6.3H8.4V5H7.2Zm3.3 3h5A1.5 1.5 0 0 1 17 9.5v6a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 9 15.5v-6A1.5 1.5 0 0 1 10.5 8Zm1.7 1.8-1.9 5h1.2l.4-1.1h2l.4 1.1h1.2l-1.9-5h-1.4Zm.7 1.4.6 1.6h-1.2l.6-1.6Z"/></svg>
+      </button>
       <button id="btn-audio" class="icon-btn" title="Focus Sounds & Volume Mixer">
         <svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M15 3.2a.75.75 0 0 1 .5.7v9.35a2.75 2.75 0 1 1-1.5-2.45V6.6l-6 1.5v6.4a2.75 2.75 0 1 1-1.5-2.45V5.9a.75.75 0 0 1 .57-.73l7.5-1.88a.75.75 0 0 1 .43-.09Z"/></svg>
       </button>
@@ -288,26 +294,45 @@
       </div>
     </div>
 
-    <!-- Main PDF Viewport -->
-    <main id="viewport" class="mode-scroll">
-      <div id="empty-state">
-        <div class="empty-card">
-          <div class="empty-icon">
-            <svg viewBox="0 0 48 48" width="48" height="48"><path fill="currentColor" opacity="0.2" d="M12 6h16l10 10v26a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><path fill="currentColor" d="M12 5a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3V15.5L28.5 5H12Zm0 2h15v10h10v25a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm17 1.4L36.6 15H29V8.4Z"/></svg>
-          </div>
-          <h2>Exception PDF</h2>
-          <p>Simple, fast PDF reading built for Wacom & pen workflows.<br/>Drag & drop a PDF anywhere or click below.</p>
-          <button id="btn-empty-open" class="primary-btn">Open PDF File</button>
-          <div class="empty-hints">
-            <span><kbd>Esc</kbd> Scroll</span>
-            <span><kbd>P</kbd> Pen</span>
-            <span><kbd>E</kbd> Erase</span>
-            <span><kbd>T</kbd> Text</span>
+    <!-- Main Workspace (supports Split Screen: PDF + PDF or PDF + Notebook!) -->
+    <div id="main-workspace">
+      <!-- Main PDF Viewport -->
+      <main id="viewport" class="mode-scroll">
+        <div id="empty-state">
+          <div class="empty-card">
+            <div class="empty-icon">
+              <svg viewBox="0 0 48 48" width="48" height="48"><path fill="currentColor" opacity="0.2" d="M12 6h16l10 10v26a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><path fill="currentColor" d="M12 5a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3V15.5L28.5 5H12Zm0 2h15v10h10v25a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm17 1.4L36.6 15H29V8.4Z"/></svg>
+            </div>
+            <h2>Exception PDF</h2>
+            <p>Simple, fast PDF reading built for Wacom & pen workflows.<br/>Drag & drop a PDF anywhere or click below.</p>
+            <button id="btn-empty-open" class="primary-btn">Open PDF File</button>
+            <div class="empty-hints">
+              <span><kbd>Esc</kbd> Scroll</span>
+              <span><kbd>P</kbd> Pen</span>
+              <span><kbd>E</kbd> Erase</span>
+              <span><kbd>T</kbd> Text</span>
+            </div>
           </div>
         </div>
-      </div>
-      <div id="pages-container"></div>
-    </main>
+        <div id="pages-container"></div>
+      </main>
+
+      <!-- Draggable Split Resizer -->
+      <div id="split-resizer" class="hidden" title="Drag to resize Split Screen"></div>
+
+      <!-- Secondary Split Screen Pane -->
+      <section id="split-pane" class="hidden">
+        <div class="split-header">
+          <span class="split-title">Split View</span>
+          <div class="split-header-actions">
+            <button id="split-open-pdf" class="split-hdr-btn" type="button">Open PDF</button>
+            <button id="split-new-nb" class="split-hdr-btn" type="button">+ Notebook</button>
+            <button id="split-close" class="icon-btn" type="button" title="Close Split Screen">✕</button>
+          </div>
+        </div>
+        <iframe id="split-frame" class="split-frame" title="Split View"></iframe>
+      </section>
+    </div>
 
     <!-- Floating Snip Action Bar -->
     <div id="snip-action-bar" class="hidden">
@@ -327,6 +352,27 @@
 
     <!-- Live Eraser Cursor Preview -->
     <div id="eraser-cursor" class="hidden"></div>
+
+    <!-- Translate to Arabic Popover -->
+    <div id="popover-translate" class="translate-popover hidden">
+      <div class="tr-header">
+        <span>Translate → العربية</span>
+        <button id="tr-close" class="icon-btn" type="button" title="Close">✕</button>
+      </div>
+      <textarea id="tr-source" rows="3" placeholder="Select text in the PDF or type/paste here..."></textarea>
+      <div class="tr-actions">
+        <button id="tr-run" class="primary-btn" type="button">ترجم للعربي</button>
+        <button id="tr-copy" class="secondary-btn" type="button">Copy</button>
+      </div>
+      <div id="tr-result" class="tr-result" dir="rtl" placeholder="الترجمة هتظهر هنا...">الترجمة هتظهر هنا...</div>
+    </div>
+
+    <!-- Floating Text Selection Action Bar (Copy / Highlight / Translate) -->
+    <div id="selection-action-bar" class="selection-bar hidden">
+      <button id="sel-copy-btn" type="button" title="Copy selected text (Ctrl+C)">Copy</button>
+      <button id="sel-hl-btn" type="button" title="Highlight selected text">Highlight</button>
+      <button id="sel-translate-btn" type="button" title="Translate selected text to Arabic">ترجم</button>
+    </div>
 
     <!-- Status Toast -->
     <div id="status-toast" class="hidden"></div>

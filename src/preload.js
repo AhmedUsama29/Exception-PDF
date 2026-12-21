@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('api', {
   savePdfFile: (payload) => ipcRenderer.invoke('save-pdf-file', payload),
   revealInExplorer: (filePath) => ipcRenderer.send('reveal-in-explorer', filePath),
   copyText: (text) => ipcRenderer.send('copy-text', text),
+  translateText: (text, target = 'ar') => ipcRenderer.invoke('translate-text', { text, target }),
   copyImageDataUrl: (dataUrl) => ipcRenderer.invoke('copy-image-dataurl', dataUrl),
   readClipboardImage: () => ipcRenderer.invoke('read-clipboard-image'),
   audioListSessions: () => ipcRenderer.invoke('audio-list-sessions'),

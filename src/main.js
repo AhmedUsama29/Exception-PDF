@@ -286,6 +286,34 @@ ipcMain.handle('get-initial-files', () => {
   return combined;
 });
 
+ipcMain.handle('translate-text', async (_event, payload) => {
+  const text = String(payload?.text || '').trim();
+  const target = String(payload?.target || 'ar').trim();
+  if (!text) return { ok: false, error: 'No text to translate' };
+  const clipped = text.slice(0, 4500);
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(clipped)}`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (res.ok) {
+      const data = await res.json();
+      const translated = Array.isArray(data?.[0]) ? data[0].map((seg) => seg?.[0] || '').join('') : '';
+      if (translated) return { ok: true, translated, sourceLang: data?.[2] || 'auto' };
+    }
+  } catch {}
+  try {
+    const url2 = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clipped.slice(0, 500))}&langpair=en|${encodeURIComponent(target)}`;
+    const res2 = await fetch(url2);
+    if (res2.ok) {
+      const d2 = await res2.json();
+      const tr = d2?.responseData?.translatedText;
+      if (tr) return { ok: true, translated: tr, sourceLang: 'en' };
+    }
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Translation failed' };
+  }
+  return { ok: false, error: 'Could not reach translation service' };
+});
+
 ipcMain.handle('load-config', () => {
   try {
     const p = getConfigPath();

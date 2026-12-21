@@ -1,5 +1,13 @@
 import * as pdfjsLib from '../../node_modules/pdfjs-dist/build/pdf.mjs';
 
+const IS_SPLIT_MODE = new URLSearchParams(window.location.search).get('split') === '1';
+if (IS_SPLIT_MODE) {
+  document.body.classList.add('is-split-mode');
+  if (!window.api && window.parent && window.parent.api) {
+    window.api = window.parent.api;
+  }
+}
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = '../../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 
 // ===== Constants =====
@@ -75,6 +83,7 @@ function getDefaultShortcuts() {
 const state = {
   tabs: [], // { id, path, name, pdfDoc, numPages, zoom, scrollTop, scrollLeft, groupId, annotations, dirty, undoStack, redoStack }
   groups: [], // { id, name, color, collapsed }
+  readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -106,6 +115,24 @@ const el = {
   btnRevealFile: document.getElementById('btn-reveal-file'),
   btnCopyPath: document.getElementById('btn-copy-path'),
   btnSave: document.getElementById('btn-save'),
+  btnSplit: document.getElementById('btn-split'),
+  splitPane: document.getElementById('split-pane'),
+  splitResizer: document.getElementById('split-resizer'),
+  splitFrame: document.getElementById('split-frame'),
+  splitOpenPdf: document.getElementById('split-open-pdf'),
+  splitNewNb: document.getElementById('split-new-nb'),
+  splitClose: document.getElementById('split-close'),
+  btnTranslate: document.getElementById('btn-translate'),
+  popoverTranslate: document.getElementById('popover-translate'),
+  trClose: document.getElementById('tr-close'),
+  trSource: document.getElementById('tr-source'),
+  trRun: document.getElementById('tr-run'),
+  trCopy: document.getElementById('tr-copy'),
+  trResult: document.getElementById('tr-result'),
+  selectionActionBar: document.getElementById('selection-action-bar'),
+  selCopyBtn: document.getElementById('sel-copy-btn'),
+  selHlBtn: document.getElementById('sel-hl-btn'),
+  selTranslateBtn: document.getElementById('sel-translate-btn'),
   btnAudio: document.getElementById('btn-audio'),
   popoverAudio: document.getElementById('popover-audio'),
   audioTabApps: document.getElementById('audio-tab-apps'),
@@ -280,7 +307,37 @@ function doRedo() {
 }
 
 // ===== Config Persistence =====
+let scrollSaveTimer = null;
+
+function rememberReadingPosition(tab) {
+  if (!tab || !tab.path) return;
+  const key = tab.path.toLowerCase();
+  state.readingPositions[key] = {
+    scrollTop: Math.max(0, Math.round(tab.scrollTop || 0)),
+    scrollLeft: Math.max(0, Math.round(tab.scrollLeft || 0)),
+    zoom: tab.zoom || 1.15,
+    updatedAt: Date.now()
+  };
+  // Keep config compact (most recent 200 PDFs)
+  const keys = Object.keys(state.readingPositions);
+  if (keys.length > 200) {
+    keys
+      .sort((a, b) => (state.readingPositions[a].updatedAt || 0) - (state.readingPositions[b].updatedAt || 0))
+      .slice(0, keys.length - 200)
+      .forEach((k) => delete state.readingPositions[k]);
+  }
+}
+
 async function saveConfig() {
+  if (IS_SPLIT_MODE) return;
+  const active = getActiveTab();
+  if (active && active.path && el.viewport) {
+    active.scrollTop = el.viewport.scrollTop;
+    active.scrollLeft = el.viewport.scrollLeft;
+  }
+  for (const t of state.tabs) {
+    if (t.path) rememberReadingPosition(t);
+  }
   const cfg = {
     theme: state.theme,
     invertPdf: state.invertPdf,
@@ -294,8 +351,9 @@ async function saveConfig() {
     textSize: state.textSize,
     shortcuts: state.shortcuts,
     groups: state.groups,
+    readingPositions: state.readingPositions,
     openTabs: state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom })),
-    activePath: getActiveTab()?.path || null
+    activePath: active?.path || null
   };
   await window.api.saveConfig(cfg);
 }
@@ -306,6 +364,9 @@ function applyTheme() {
   el.themeIconSun.classList.toggle('hidden', state.theme === 'dark');
   el.viewport.classList.toggle('invert-pages', state.invertPdf);
   el.btnInvertPdf.classList.toggle('active', state.invertPdf);
+  if (!IS_SPLIT_MODE && el.splitFrame?.contentWindow && !el.splitPane?.classList.contains('hidden')) {
+    el.splitFrame.contentWindow.postMessage({ type: 'split-set-theme', theme: state.theme, invertPdf: state.invertPdf }, '*');
+  }
 }
 
 // ===== Tool Management =====
@@ -335,6 +396,7 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
   el.hlColorDot.style.background = state.hlColor;
   el.eraserColorDot.style.background = state.eraserColor;
   el.textColorDot.style.background = state.textColor;
+  updatePenCursor();
 
   // In Scroll mode let clicks pass through inkCanvas so pasted images can be dragged/resized/deleted;
   // in any drawing/editing tool mode inkCanvas sits on top so you can draw right over snippets!
@@ -348,6 +410,7 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
   }
   if (state.tool !== 'scroll') {
     window.getSelection()?.removeAllRanges();
+    el.selectionActionBar?.classList.add('hidden');
   }
 
   if (!silent) {
@@ -372,6 +435,7 @@ function closePopovers() {
   el.popoverNote.classList.add('hidden');
   el.popoverNewTab.classList.add('hidden');
   el.popoverAudio.classList.add('hidden');
+  el.popoverTranslate?.classList.add('hidden');
 }
 
 function positionPopover(popover, anchorBtn) {
@@ -806,6 +870,9 @@ function openTabContextMenu(x, y, tab) {
   }
 
   addCtxSep();
+  if (!IS_SPLIT_MODE && tab.path) {
+    addCtxItem('Open in Split Screen', () => openSplitScreen({ pdfPath: tab.path }));
+  }
   addCtxItem('Show in Explorer', () => window.api.revealInExplorer(tab.path));
   addCtxItem('Copy file path', () => {
     window.api.copyText(tab.path);
@@ -949,6 +1016,9 @@ async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = tr
       }
     }
 
+    const savedPos = res.path ? state.readingPositions[res.path.toLowerCase()] : null;
+    const restoredZoom = savedPos?.zoom || zoom;
+
     const tab = {
       id: uid(),
       path: res.path,
@@ -956,9 +1026,9 @@ async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = tr
       pdfDoc,
       numPages: pagePlan.length,
       pagePlan,
-      zoom,
-      scrollTop: 0,
-      scrollLeft: 0,
+      zoom: restoredZoom,
+      scrollTop: savedPos?.scrollTop || 0,
+      scrollLeft: savedPos?.scrollLeft || 0,
       groupId,
       annotations,
       dirty: !!res.isDraft,
@@ -1071,6 +1141,11 @@ function closeTab(tabId) {
   if (tab.dirty && !confirm(`"${tab.name}" has unsaved changes. Close without saving?`)) {
     return;
   }
+  if (tab.id === state.activeTabId) {
+    tab.scrollTop = el.viewport.scrollTop;
+    tab.scrollLeft = el.viewport.scrollLeft;
+  }
+  rememberReadingPosition(tab);
   state.tabs.splice(idx, 1);
   cleanupEmptyGroups();
   if (state.activeTabId === tabId) {
@@ -1413,6 +1488,16 @@ function redrawPageOverlay(tab, pageKey, inkCanvas, textLayer) {
   }
 }
 
+function updatePenCursor() {
+  const c = state.penColor || '#2563eb';
+  const r = Math.max(2.5, Math.min(6, state.penWidth * 0.85));
+  const size = Math.ceil(r * 2 + 6);
+  const mid = size / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${mid}" cy="${mid}" r="${r + 1}" fill="#ffffff" fill-opacity="0.9"/><circle cx="${mid}" cy="${mid}" r="${r}" fill="${c}"/></svg>`;
+  const uri = `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${mid} ${mid}, crosshair`;
+  el.viewport.style.setProperty('--pen-cursor', uri);
+}
+
 function drawStrokeOnCanvas(ctx, s, w, h) {
   if (!s.points || s.points.length === 0) return;
   ctx.save();
@@ -1423,46 +1508,165 @@ function drawStrokeOnCanvas(ctx, s, w, h) {
   const isHl = s.tool === 'highlighter';
   ctx.globalAlpha = isHl ? (s.opacity ?? 0.35) : 1;
   const baseLw = Math.max(0.9, (s.widthNorm || 0.0025) * w);
+  const pts = s.points;
 
-  if (s.points.length === 1) {
+  if (pts.length === 1) {
     ctx.beginPath();
-    ctx.arc(s.points[0].x * w, s.points[0].y * h, baseLw / 2, 0, Math.PI * 2);
+    const pr = !isHl && s.hasPressure ? (0.35 + Math.pow(Math.max(0.05, pts[0].p ?? 0.5), 0.72) * 0.9) : 0.85;
+    ctx.arc(pts[0].x * w, pts[0].y * h, Math.max(0.5, (baseLw * pr) / 2), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     return;
   }
 
-  // Sharp, silky fountain/ink pen rendering using quadratic Bezier midpoint curves
-  ctx.lineWidth = baseLw;
-  ctx.beginPath();
-  const pts = s.points;
-  ctx.moveTo(pts[0].x * w, pts[0].y * h);
+  // Highlighter: uniform flat-alpha smooth quadratic Bezier curve
+  if (isHl) {
+    ctx.lineWidth = baseLw;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x * w, pts[0].y * h);
+    if (pts.length === 2) {
+      ctx.lineTo(pts[1].x * w, pts[1].y * h);
+    } else {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const midX = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
+        const midY = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
+        ctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, midX, midY);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x * w, last.y * h);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
+  // Pen: Edge/Windows-Ink style smooth variable-width tapered ribbon polygon!
+  // 1. Densify stroke with quadratic midpoint curve interpolation so loops are silky smooth
+  const dense = [];
+  const pushDense = (x, y, p) => {
+    const prev = dense[dense.length - 1];
+    if (prev) {
+      const dist = Math.hypot(x - prev.x, y - prev.y);
+      if (dist < 0.35) return;
+      dense.push({ x, y, p, s: prev.s + dist });
+    } else {
+      dense.push({ x, y, p, s: 0 });
+    }
+  };
+
+  pushDense(pts[0].x * w, pts[0].y * h, pts[0].p ?? 0.5);
   if (pts.length === 2) {
-    ctx.lineTo(pts[1].x * w, pts[1].y * h);
+    const p0x = pts[0].x * w;
+    const p0y = pts[0].y * h;
+    const p1x = pts[1].x * w;
+    const p1y = pts[1].y * h;
+    const p0 = pts[0].p ?? 0.5;
+    const p1 = pts[1].p ?? 0.5;
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 4;
+      pushDense(p0x + (p1x - p0x) * t, p0y + (p1y - p0y) * t, p0 + (p1 - p0) * t);
+    }
   } else {
+    let prevMidX = pts[0].x * w;
+    let prevMidY = pts[0].y * h;
+    let prevMidP = pts[0].p ?? 0.5;
     for (let i = 1; i < pts.length - 1; i++) {
-      const midX = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
-      const midY = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
-      ctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, midX, midY);
+      const cx = pts[i].x * w;
+      const cy = pts[i].y * h;
+      const cp = pts[i].p ?? 0.5;
+      const nextMidX = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
+      const nextMidY = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
+      const nextMidP = (cp + (pts[i + 1].p ?? 0.5)) * 0.5;
+      const segDist = Math.hypot(cx - prevMidX, cy - prevMidY) + Math.hypot(nextMidX - cx, nextMidY - cy);
+      const steps = Math.max(2, Math.min(8, Math.ceil(segDist / 3.2)));
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        const mt = 1 - t;
+        const x = mt * mt * prevMidX + 2 * mt * t * cx + t * t * nextMidX;
+        const y = mt * mt * prevMidY + 2 * mt * t * cy + t * t * nextMidY;
+        const p = mt * mt * prevMidP + 2 * mt * t * cp + t * t * nextMidP;
+        pushDense(x, y, p);
+      }
+      prevMidX = nextMidX;
+      prevMidY = nextMidY;
+      prevMidP = nextMidP;
     }
     const last = pts[pts.length - 1];
-    ctx.lineTo(last.x * w, last.y * h);
+    pushDense(last.x * w, last.y * h, last.p ?? 0.5);
   }
-  ctx.stroke();
 
-  // Optional crisp Wacom pressure core overlay for sharp ink feel (pen only)
-  if (!isHl && s.hasPressure && pts.length > 2) {
-    for (let i = 1; i < pts.length; i++) {
-      const pVal = pts[i].p ?? 0.5;
-      const segLw = Math.max(0.6, baseLw * (0.45 + pVal * 0.85));
-      ctx.lineWidth = segLw;
-      ctx.beginPath();
-      ctx.moveTo(pts[i - 1].x * w, pts[i - 1].y * h);
-      ctx.lineTo(pts[i].x * w, pts[i].y * h);
-      ctx.stroke();
-    }
+  if (dense.length < 2) {
+    ctx.beginPath();
+    ctx.arc(pts[0].x * w, pts[0].y * h, Math.max(0.5, baseLw * 0.35), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
   }
+
+  // 2. Smooth pressure along the stroke so nib width transitions feel natural and never jittery
+  const totalLen = dense[dense.length - 1].s || 1;
+  const smoothP = new Float32Array(dense.length);
+  smoothP[0] = dense[0].p;
+  for (let i = 1; i < dense.length; i++) {
+    smoothP[i] = smoothP[i - 1] * 0.45 + dense[i].p * 0.55;
+  }
+
+  // 3. Build tapered left/right normal ribbon outline
+  const baseR = baseLw * 0.54;
+  const taperIn = Math.min(baseLw * 2.2, totalLen * 0.2);
+  const taperOut = Math.min(baseLw * 3.0, totalLen * 0.26);
+  const left = new Array(dense.length);
+  const right = new Array(dense.length);
+
+  for (let i = 0; i < dense.length; i++) {
+    const prev = dense[Math.max(0, i - 1)];
+    const next = dense[Math.min(dense.length - 1, i + 1)];
+    let dx = next.x - prev.x;
+    let dy = next.y - prev.y;
+    const mag = Math.hypot(dx, dy) || 1;
+    dx /= mag;
+    dy /= mag;
+    const nx = -dy;
+    const ny = dx;
+
+    let pFactor;
+    if (s.hasPressure) {
+      pFactor = 0.28 + Math.pow(Math.max(0.02, Math.min(1, smoothP[i])), 0.72) * 1.05;
+    } else {
+      pFactor = 0.88;
+    }
+
+    // Subtle graceful tapers at entry & exit (never blunt sausage ends)
+    let taper = 1;
+    if (taperIn > 0 && dense[i].s < taperIn) {
+      const t = dense[i].s / taperIn;
+      taper *= 0.36 + 0.64 * Math.sin(t * Math.PI * 0.5);
+    }
+    const distFromEnd = totalLen - dense[i].s;
+    if (taperOut > 0 && distFromEnd < taperOut) {
+      const t = Math.max(0, distFromEnd / taperOut);
+      taper *= 0.28 + 0.72 * Math.sin(t * Math.PI * 0.5);
+    }
+
+    const r = Math.max(0.35, baseR * pFactor * taper);
+    left[i] = { x: dense[i].x + nx * r, y: dense[i].y + ny * r, r };
+    right[i] = { x: dense[i].x - nx * r, y: dense[i].y - ny * r, r };
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(left[0].x, left[0].y);
+  for (let i = 1; i < left.length; i++) {
+    ctx.lineTo(left[i].x, left[i].y);
+  }
+  const endPt = dense[dense.length - 1];
+  const startPt = dense[0];
+  ctx.arc(endPt.x, endPt.y, left[left.length - 1].r, Math.atan2(left[left.length - 1].y - endPt.y, left[left.length - 1].x - endPt.x), Math.atan2(right[right.length - 1].y - endPt.y, right[right.length - 1].x - endPt.x), true);
+  for (let i = right.length - 1; i >= 0; i--) {
+    ctx.lineTo(right[i].x, right[i].y);
+  }
+  ctx.arc(startPt.x, startPt.y, left[0].r, Math.atan2(right[0].y - startPt.y, right[0].x - startPt.x), Math.atan2(left[0].y - startPt.y, left[0].x - startPt.x), true);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1848,8 +2052,19 @@ function hideSnipBar() {
 // ===== Pointer Events for Pen, Highlighter, Eraser, Text, Snip =====
 function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
   let activeStroke = null;
+  let strokeCacheCanvas = null;
+  let strokeRaf = null;
   let eraserState = null;
   let snipState = null;
+
+  const paintActiveStroke = () => {
+    strokeRaf = null;
+    if (!activeStroke || !strokeCacheCanvas) return;
+    const ctx = inkCanvas.getContext('2d');
+    ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+    ctx.drawImage(strokeCacheCanvas, 0, 0);
+    drawStrokeOnCanvas(ctx, activeStroke, inkCanvas.width, inkCanvas.height);
+  };
 
   const getNormCoords = (e) => {
     const rect = inkCanvas.getBoundingClientRect();
@@ -1922,20 +2137,27 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
     }
 
     if (effectiveTool === 'pen' || effectiveTool === 'highlighter') {
+      // Cache all already-committed strokes ONCE before drawing starts -> zero lag & zero DOM rebuild!
+      strokeCacheCanvas = document.createElement('canvas');
+      strokeCacheCanvas.width = inkCanvas.width;
+      strokeCacheCanvas.height = inkCanvas.height;
+      strokeCacheCanvas.getContext('2d').drawImage(inkCanvas, 0, 0);
+
       pushUndo(tab);
       const isHl = effectiveTool === 'highlighter';
-      const hasPressure = !isHl && e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5;
+      const isPen = e.pointerType === 'pen';
+      const hasPressure = !isHl && isPen && e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.02;
       const stroke = {
         tool: effectiveTool,
         color: isHl ? state.hlColor : state.penColor,
         widthNorm: (isHl ? state.hlWidth : state.penWidth) / Math.max(rectW, 1),
         opacity: isHl ? 0.35 : 1,
         hasPressure,
-        points: [{ x, y, p: hasPressure ? e.pressure : 0.5 }]
+        points: [{ x, y, p: isPen && e.pressure > 0 ? e.pressure : 0.5 }]
       };
       getPageAnnotations(tab, pageKey).strokes.push(stroke);
       activeStroke = stroke;
-      redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
+      paintActiveStroke();
     }
   });
 
@@ -1967,14 +2189,26 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
     if (activeStroke) {
       e.stopPropagation();
       e.preventDefault();
-      const { x, y } = getNormCoords(e);
+      // Drain hardware coalesced samples so Wacom handwriting loops are silky smooth!
+      const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+      const list = events && events.length ? events : [e];
       const pts = activeStroke.points;
-      const last = pts[pts.length - 1];
-      if (!last || (x - last.x) ** 2 + (y - last.y) ** 2 > 0.000002) {
-        const isPenPressure = e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5;
-        if (isPenPressure) activeStroke.hasPressure = true;
-        pts.push({ x, y, p: isPenPressure ? e.pressure : 0.5 });
-        redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
+      let added = false;
+      for (const ev of list) {
+        const { x, y } = getNormCoords(ev);
+        const last = pts[pts.length - 1];
+        if (!last || (x - last.x) ** 2 + (y - last.y) ** 2 > 0.0000004) {
+          const isPen = ev.pointerType === 'pen';
+          const pVal = isPen && ev.pressure > 0 ? ev.pressure : 0.5;
+          if (activeStroke.tool !== 'highlighter' && isPen && ev.pressure > 0 && Math.abs(ev.pressure - 0.5) > 0.02) {
+            activeStroke.hasPressure = true;
+          }
+          pts.push({ x, y, p: pVal });
+          added = true;
+        }
+      }
+      if (added && strokeRaf === null) {
+        strokeRaf = requestAnimationFrame(paintActiveStroke);
       }
     }
   });
@@ -2014,7 +2248,15 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
     }
     if (activeStroke || eraserState) {
       e.stopPropagation();
+      if (activeStroke) {
+        if (strokeRaf !== null) {
+          cancelAnimationFrame(strokeRaf);
+          strokeRaf = null;
+        }
+        paintActiveStroke();
+      }
       activeStroke = null;
+      strokeCacheCanvas = null;
       eraserState = null;
     }
   };
@@ -2768,6 +3010,7 @@ el.textCustomColor.addEventListener('input', () => {
 el.penSize.addEventListener('input', () => {
   state.penWidth = parseFloat(el.penSize.value);
   el.penSizeVal.textContent = `${state.penWidth}px`;
+  updatePenCursor();
   saveConfig();
 });
 el.hlSize.addEventListener('input', () => {
@@ -3225,6 +3468,317 @@ window.api.onOpenExternalFiles((files) => {
   });
 });
 
+// ===== Floating Text Selection Bar (Copy / Highlight / Translate) & Arabic Translator =====
+let lastSelectionRange = null;
+let lastSelectionText = '';
+let selBarTimer = null;
+
+function isNodeInPdfTextLayer(node) {
+  const elNode = node && (node.nodeType === 1 ? node : node.parentElement);
+  return !!(elNode && elNode.closest('.pdf-page-wrapper .textLayer'));
+}
+
+function getActivePdfSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const text = sel.toString().trim();
+  if (!text) return null;
+  const range = sel.getRangeAt(0);
+  const startIn = isNodeInPdfTextLayer(range.startContainer);
+  const endIn = isNodeInPdfTextLayer(range.endContainer);
+  const commonEl = range.commonAncestorContainer.nodeType === 1
+    ? range.commonAncestorContainer
+    : range.commonAncestorContainer.parentElement;
+  const spansPdf = !!(commonEl && commonEl.closest('#pages-container') && (startIn || endIn));
+  if (!startIn && !endIn && !spansPdf) return null;
+  return { sel, range, text };
+}
+
+function getBestSelectionRect(range) {
+  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1 && r.height > 1 && r.height < 140);
+  if (rects.length > 0) {
+    // Prefer a rect currently visible inside the viewport (great for multi-page selections!)
+    const visible = rects.find((r) => r.bottom > 100 && r.top < window.innerHeight - 40);
+    return visible || rects[0];
+  }
+  return range.getBoundingClientRect();
+}
+
+function hideSelectionBar() {
+  el.selectionActionBar?.classList.add('hidden');
+}
+
+function updateSelectionBar() {
+  if (state.tool !== 'scroll') {
+    hideSelectionBar();
+    return;
+  }
+  const info = getActivePdfSelection();
+  if (!info) {
+    hideSelectionBar();
+    return;
+  }
+  const rect = getBestSelectionRect(info.range);
+  if (!rect || (rect.width === 0 && rect.height === 0)) {
+    hideSelectionBar();
+    return;
+  }
+  lastSelectionRange = info.range.cloneRange();
+  lastSelectionText = info.text;
+
+  el.selectionActionBar.classList.remove('hidden');
+  const barW = el.selectionActionBar.offsetWidth || 190;
+  const left = Math.max(12, Math.min(window.innerWidth - barW - 12, rect.left + rect.width / 2 - barW / 2));
+  const top = rect.top > 135 ? rect.top - 42 : rect.bottom + 8;
+  el.selectionActionBar.style.left = `${Math.round(left)}px`;
+  el.selectionActionBar.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - 44, top)))}px`;
+}
+
+document.addEventListener('selectionchange', () => {
+  clearTimeout(selBarTimer);
+  selBarTimer = setTimeout(updateSelectionBar, 90);
+});
+el.viewport.addEventListener('scroll', () => {
+  hideSelectionBar();
+  const active = getActiveTab();
+  if (!active || !active.path) return;
+  active.scrollTop = el.viewport.scrollTop;
+  active.scrollLeft = el.viewport.scrollLeft;
+  clearTimeout(scrollSaveTimer);
+  scrollSaveTimer = setTimeout(() => {
+    rememberReadingPosition(active);
+    saveConfig();
+  }, 550);
+}, { passive: true });
+el.selectionActionBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+el.popoverTranslate.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+el.selCopyBtn.addEventListener('click', () => {
+  const txt = getActivePdfSelection()?.text || lastSelectionText;
+  if (!txt) return;
+  window.api.copyText(txt);
+  showToast('Copied text');
+  hideSelectionBar();
+});
+
+el.selHlBtn.addEventListener('click', () => {
+  const tab = getActiveTab();
+  const range = getActivePdfSelection()?.range || lastSelectionRange;
+  if (!tab || !range) return;
+
+  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1 && r.height > 1 && r.height < 140);
+  if (!rects.length) return;
+
+  const wrappers = Array.from(el.pagesContainer.querySelectorAll('.pdf-page-wrapper'));
+  const touched = new Set();
+  let added = 0;
+
+  pushUndo(tab);
+  for (const r of rects) {
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const w = wrappers.find((pw) => {
+      const pr = pw.getBoundingClientRect();
+      return cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom;
+    });
+    if (!w) continue;
+    const pr = w.getBoundingClientRect();
+    const pageKey = w.dataset.pageKey;
+    if (!pageKey || pr.width <= 0 || pr.height <= 0) continue;
+    // Skip container-sized rects that sometimes appear during multi-page selections
+    if (r.height > pr.height * 0.22) continue;
+
+    const x1 = Math.max(0, Math.min(1, (r.left - pr.left) / pr.width));
+    const x2 = Math.max(0, Math.min(1, (r.right - pr.left) / pr.width));
+    const yMid = Math.max(0, Math.min(1, (r.top + r.height / 2 - pr.top) / pr.height));
+    if (x2 - x1 < 0.002) continue;
+
+    const pageAnn = getPageAnnotations(tab, pageKey);
+    pageAnn.strokes.push({
+      tool: 'highlighter',
+      color: state.hlColor || '#facc15',
+      widthNorm: Math.max(0.008, (r.height * 0.92) / pr.width),
+      opacity: 0.35,
+      hasPressure: false,
+      points: [
+        { x: x1, y: yMid, p: 0.5 },
+        { x: x2, y: yMid, p: 0.5 }
+      ]
+    });
+    touched.add(w);
+    added++;
+  }
+
+  for (const w of touched) {
+    const inkCanvas = w.querySelector('canvas.ink-canvas');
+    const textLayer = w.querySelector('.text-layer-annotations');
+    if (inkCanvas && textLayer) redrawPageOverlay(tab, w.dataset.pageKey, inkCanvas, textLayer);
+  }
+  window.getSelection()?.removeAllRanges();
+  hideSelectionBar();
+  if (added > 0) {
+    tab.dirty = true;
+    renderTabs();
+    showToast('Highlighted');
+  }
+});
+
+async function runTranslateToArabic(sourceText) {
+  const txt = String(sourceText ?? el.trSource.value ?? '').trim();
+  if (!txt) {
+    el.trResult.textContent = 'اكتب أو حدد نص عشان تترجمه.';
+    el.trResult.classList.add('is-muted');
+    return;
+  }
+  el.trSource.value = txt;
+  el.trResult.textContent = 'جاري الترجمة...';
+  el.trResult.classList.add('is-muted');
+  const res = await window.api.translateText(txt, 'ar');
+  if (res?.ok && res.translated) {
+    el.trResult.textContent = res.translated;
+    el.trResult.classList.remove('is-muted');
+  } else {
+    el.trResult.textContent = res?.error || 'تعذر الاتصال بخدمة الترجمة.';
+    el.trResult.classList.add('is-muted');
+  }
+}
+
+function openTranslatePopover(prefillText = '') {
+  const wasOpen = !el.popoverTranslate.classList.contains('hidden');
+  closePopovers();
+  if (wasOpen && !prefillText) return;
+  const rect = el.btnTranslate.getBoundingClientRect();
+  el.popoverTranslate.style.top = `${rect.bottom + 8}px`;
+  el.popoverTranslate.style.left = `${Math.max(185, Math.min(window.innerWidth - 185, rect.left + rect.width / 2))}px`;
+  el.popoverTranslate.classList.remove('hidden');
+  if (prefillText) {
+    runTranslateToArabic(prefillText);
+  } else {
+    setTimeout(() => el.trSource.focus(), 20);
+  }
+}
+
+el.btnTranslate.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const selText = getActivePdfSelection()?.text || '';
+  openTranslatePopover(selText);
+});
+el.selTranslateBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const selText = getActivePdfSelection()?.text || lastSelectionText;
+  hideSelectionBar();
+  openTranslatePopover(selText);
+});
+el.trClose.addEventListener('click', () => el.popoverTranslate.classList.add('hidden'));
+el.trRun.addEventListener('click', () => runTranslateToArabic());
+el.trSource.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    runTranslateToArabic();
+  }
+});
+el.trCopy.addEventListener('click', () => {
+  const txt = el.trResult.textContent?.trim();
+  if (!txt || el.trResult.classList.contains('is-muted')) return;
+  window.api.copyText(txt);
+  showToast('Translation copied');
+});
+
+// ===== Split Screen (2 PDFs or PDF + Notebook side-by-side!) =====
+let splitFrameLoaded = false;
+let splitPendingQueue = [];
+
+function flushSplitQueue() {
+  if (!splitFrameLoaded || !el.splitFrame?.contentWindow) return;
+  while (splitPendingQueue.length > 0) {
+    const msg = splitPendingQueue.shift();
+    el.splitFrame.contentWindow.postMessage(msg, '*');
+  }
+}
+
+function sendToSplit(msg) {
+  splitPendingQueue.push(msg);
+  flushSplitQueue();
+}
+
+function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
+  if (IS_SPLIT_MODE) return;
+  const wasHidden = el.splitPane.classList.contains('hidden');
+  el.splitPane.classList.remove('hidden');
+  el.splitResizer.classList.remove('hidden');
+  el.btnSplit.classList.add('active');
+
+  if (!el.splitFrame.src) {
+    splitFrameLoaded = false;
+    el.splitFrame.addEventListener('load', () => {
+      splitFrameLoaded = true;
+      el.splitFrame.contentWindow.postMessage({ type: 'split-set-theme', theme: state.theme, invertPdf: state.invertPdf }, '*');
+      flushSplitQueue();
+    }, { once: true });
+    el.splitFrame.src = 'index.html?split=1';
+  }
+
+  if (pdfPath) {
+    sendToSplit({ type: 'split-open-pdf', path: pdfPath });
+  } else if (notebookTemplate) {
+    sendToSplit({ type: 'split-new-notebook', template: notebookTemplate });
+  } else if (wasHidden) {
+    showToast('Split Screen opened — pick a PDF or + Notebook');
+  }
+}
+
+function closeSplitScreen() {
+  if (IS_SPLIT_MODE) return;
+  el.splitPane.classList.add('hidden');
+  el.splitResizer.classList.add('hidden');
+  el.btnSplit.classList.remove('active');
+}
+
+if (!IS_SPLIT_MODE && el.btnSplit) {
+  el.btnSplit.addEventListener('click', () => {
+    if (el.splitPane.classList.contains('hidden')) {
+      openSplitScreen();
+    } else {
+      closeSplitScreen();
+    }
+  });
+  el.splitClose?.addEventListener('click', closeSplitScreen);
+  el.splitOpenPdf?.addEventListener('click', async () => {
+    const files = await window.api.openFileDialog();
+    if (files && files.length > 0) {
+      for (const f of files) sendToSplit({ type: 'split-open-pdf', path: f });
+    }
+  });
+  el.splitNewNb?.addEventListener('click', () => {
+    sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
+  });
+
+  // Smooth draggable resizer between left & right panes
+  let resizing = false;
+  el.splitResizer?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    resizing = true;
+    el.splitResizer.classList.add('is-resizing');
+    el.splitFrame.style.pointerEvents = 'none';
+    el.splitResizer.setPointerCapture(e.pointerId);
+  });
+  el.splitResizer?.addEventListener('pointermove', (e) => {
+    if (!resizing) return;
+    const ws = document.getElementById('main-workspace');
+    const rect = ws.getBoundingClientRect();
+    const rightPct = Math.max(25, Math.min(75, ((rect.right - e.clientX) / Math.max(1, rect.width)) * 100));
+    el.splitPane.style.flex = `0 0 ${rightPct.toFixed(1)}%`;
+  });
+  const stopResize = () => {
+    if (!resizing) return;
+    resizing = false;
+    el.splitResizer.classList.remove('is-resizing');
+    el.splitFrame.style.pointerEvents = '';
+  };
+  el.splitResizer?.addEventListener('pointerup', stopResize);
+  el.splitResizer?.addEventListener('pointercancel', stopResize);
+}
+
 // ===== Close Warning Modal (Save / Keep in Session / Discard) =====
 function hideCloseModal() {
   el.closeModal.classList.add('hidden');
@@ -3309,11 +3863,32 @@ async function init() {
     if (cfg.textSize) state.textSize = cfg.textSize;
     if (cfg.shortcuts) state.shortcuts = { ...getDefaultShortcuts(), ...cfg.shortcuts };
     if (Array.isArray(cfg.groups)) state.groups = cfg.groups;
+    if (cfg.readingPositions && typeof cfg.readingPositions === 'object') {
+      state.readingPositions = { ...cfg.readingPositions };
+    }
   }
 
   applyTheme();
   renderPalettes();
   setTool('scroll', { silent: true });
+
+  if (IS_SPLIT_MODE) {
+    // Embedded split-screen pane: listen for commands from the main window instead of restoring all tabs!
+    window.addEventListener('message', async (ev) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'split-open-pdf' && msg.path) {
+        await openPdfPath(msg.path, { activate: true });
+      } else if (msg.type === 'split-new-notebook') {
+        await createNewNotebook(msg.template || 'blank');
+      } else if (msg.type === 'split-set-theme') {
+        if (msg.theme) state.theme = msg.theme;
+        if (typeof msg.invertPdf === 'boolean') state.invertPdf = msg.invertPdf;
+        applyTheme();
+      }
+    });
+    return;
+  }
 
   // If this window was spawned by tearing out a tab, load ONLY that detached tab!
   const detached = await window.api.getDetachedTab();
