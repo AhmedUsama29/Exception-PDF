@@ -3927,6 +3927,46 @@ function updateBookmarkButtonState(pageNum = null) {
   el.bmCount.classList.toggle('hidden', list.length === 0);
 }
 
+async function extractSlideTitle(tab, pageNum) {
+  try {
+    const planItem = tab.pagePlan?.[pageNum - 1];
+    if (!planItem || planItem.type !== 'pdf' || !tab.pdfDoc) {
+      return `Note Page ${pageNum}`;
+    }
+    const idx1 = (planItem.pdfPageIndex ?? 0) + 1;
+    const page = tab.pdfPageCache?.get(idx1) || await tab.pdfDoc.getPage(idx1);
+    const tc = await page.getTextContent();
+    const items = [];
+    for (const it of tc.items || []) {
+      const str = String(it.str || '').trim();
+      if (!str) continue;
+      // Ignore standalone page numbers / tiny punctuation noise
+      if (/^\d+(\s*\/\s*\d+)?$/.test(str) && str.length <= 7) continue;
+      const t = it.transform || [1, 0, 0, 1, 0, 0];
+      const fontSize = Math.max(Math.hypot(t[0], t[1]), Math.hypot(t[2], t[3]), it.height || 0);
+      if (fontSize < 6) continue;
+      items.push({ str, fontSize, y: t[5] || 0, x: t[4] || 0 });
+    }
+    if (!items.length) return `Slide ${pageNum}`;
+
+    // Find the largest font size on the slide
+    let maxSize = 0;
+    for (const it of items) if (it.fontSize > maxSize) maxSize = it.fontSize;
+
+    // Group items near the largest font size, preferring the topmost heading line(s)
+    const big = items.filter((it) => it.fontSize >= maxSize * 0.88);
+    const topY = Math.max(...big.map((it) => it.y));
+    const band = big.filter((it) => Math.abs(it.y - topY) <= maxSize * 2.2);
+    band.sort((a, b) => (Math.abs(a.y - b.y) > maxSize * 0.5 ? b.y - a.y : a.x - b.x));
+
+    const joined = band.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
+    if (!joined) return `Slide ${pageNum}`;
+    return joined.length > 65 ? `${joined.slice(0, 62).trim()}…` : joined;
+  } catch {
+    return `Slide ${pageNum}`;
+  }
+}
+
 function renderBookmarksPopover() {
   const tab = getActiveTab();
   if (!tab) return;
@@ -3935,9 +3975,21 @@ function renderBookmarksPopover() {
   const existing = list.find((b) => b.pageNum === cur);
 
   el.bmHeaderTitle.textContent = `Bookmarks · Slide ${cur}`;
-  el.bmLabelInput.value = existing ? existing.label : '';
+  el.bmLabelInput.value = existing ? existing.label : `Slide ${cur}`;
   el.bmSaveBtn.textContent = existing ? 'Update' : 'Save';
   el.bmRemoveBtn.classList.toggle('hidden', !existing);
+
+  if (!existing) {
+    const reqPage = cur;
+    extractSlideTitle(tab, reqPage).then((suggested) => {
+      if (getCurrentPageNum() !== reqPage) return;
+      if (el.popoverBookmarks.classList.contains('hidden')) return;
+      if (el.bmLabelInput.value === `Slide ${reqPage}` || !el.bmLabelInput.value.trim()) {
+        el.bmLabelInput.value = suggested;
+        el.bmLabelInput.select();
+      }
+    });
+  }
 
   el.bmList.innerHTML = '';
   if (list.length === 0) {

@@ -859,6 +859,34 @@ el.btnUndo.onclick = () => {
 };
 
 // Bookmarks Sheet
+async function extractMobileSlideTitle(tab, pageNum) {
+  try {
+    if (!tab?.pdfDoc) return `Slide ${pageNum}`;
+    const page = await tab.pdfDoc.getPage(pageNum);
+    const tc = await page.getTextContent();
+    const items = [];
+    for (const it of tc.items || []) {
+      const str = String(it.str || '').trim();
+      if (!str || (/^\d+(\s*\/\s*\d+)?$/.test(str) && str.length <= 7)) continue;
+      const t = it.transform || [1, 0, 0, 1, 0, 0];
+      const fontSize = Math.max(Math.hypot(t[0], t[1]), Math.hypot(t[2], t[3]), it.height || 0);
+      if (fontSize < 6) continue;
+      items.push({ str, fontSize, y: t[5] || 0, x: t[4] || 0 });
+    }
+    if (!items.length) return `Slide ${pageNum}`;
+    const maxSize = Math.max(...items.map((it) => it.fontSize));
+    const big = items.filter((it) => it.fontSize >= maxSize * 0.88);
+    const topY = Math.max(...big.map((it) => it.y));
+    const band = big.filter((it) => Math.abs(it.y - topY) <= maxSize * 2.2);
+    band.sort((a, b) => (Math.abs(a.y - b.y) > maxSize * 0.5 ? b.y - a.y : a.x - b.x));
+    const joined = band.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
+    if (!joined) return `Slide ${pageNum}`;
+    return joined.length > 65 ? `${joined.slice(0, 62).trim()}…` : joined;
+  } catch {
+    return `Slide ${pageNum}`;
+  }
+}
+
 function renderBookmarksSheet() {
   const tab = getTab();
   if (!tab) return;
@@ -866,7 +894,17 @@ function renderBookmarksSheet() {
   const list = (state.bookmarks[tab.docKey] || []).slice().sort((a, b) => a.page - b.page);
   const existing = list.find((b) => b.page === cur);
   el.bmTitle.textContent = `Bookmarks · Slide ${cur}`;
-  el.bmInput.value = existing ? existing.label : '';
+  el.bmInput.value = existing ? existing.label : `Slide ${cur}`;
+  if (!existing) {
+    const reqPage = cur;
+    extractMobileSlideTitle(tab, reqPage).then((suggested) => {
+      if (getCurrentPage() !== reqPage || el.sheetBookmarks.classList.contains('hidden')) return;
+      if (el.bmInput.value === `Slide ${reqPage}` || !el.bmInput.value.trim()) {
+        el.bmInput.value = suggested;
+        el.bmInput.select();
+      }
+    });
+  }
   el.bmList.innerHTML = '';
   if (!list.length) {
     el.bmList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:12px;font-size:13px;">No bookmarks yet</div>`;
