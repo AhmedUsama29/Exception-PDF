@@ -2888,7 +2888,14 @@ el.popoverMore?.querySelectorAll('.more-item').forEach((btn) => {
 el.btnPrint?.addEventListener('click', () => printActivePdf());
 
 // ===== Shortcuts System =====
+const ARABIC_TO_EN_KEY = {
+  'ض': 'q', 'ص': 'w', 'ث': 'e', 'ق': 'r', 'ف': 't', 'غ': 'y', 'ع': 'u', 'ه': 'i', 'خ': 'o', 'ح': 'p',
+  'ش': 'a', 'س': 's', 'ي': 'd', 'ب': 'f', 'ل': 'g', 'ا': 'h', 'ت': 'j', 'ن': 'k', 'م': 'l',
+  'ئ': 'z', 'ء': 'x', 'ؤ': 'c', 'ر': 'v', 'لا': 'b', 'ى': 'n', 'ة': 'm'
+};
+
 function getPhysicalKey(e) {
+  // 1. Hardware physical code (real keyboards in any language)
   const code = e.code || '';
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
@@ -2904,10 +2911,33 @@ function getPhysicalKey(e) {
   if (code === 'Period') return '.';
   if (code === 'Slash') return '/';
   if (code === 'Backquote') return '`';
-  let key = (e.key || '').toLowerCase();
-  if (key === ' ') key = 'space';
-  if (key === '+') key = '=';
-  return key;
+
+  // 2. Windows Virtual Key code (handles Wacom/tablet synthetic Keystrokes where e.code is empty!)
+  const kc = e.keyCode || e.which || 0;
+  if (kc >= 65 && kc <= 90) return String.fromCharCode(kc + 32);
+  if (kc >= 48 && kc <= 57) return String.fromCharCode(kc);
+  if (kc >= 96 && kc <= 105) return String.fromCharCode(kc - 48); // numpad 0-9
+  if (kc === 32) return 'space';
+  if (kc === 187 || kc === 107) return '=';
+  if (kc === 189 || kc === 109) return '-';
+  if (kc === 219) return '[';
+  if (kc === 221) return ']';
+  if (kc === 220) return '\\';
+  if (kc === 186) return ';';
+  if (kc === 222) return "'";
+  if (kc === 188) return ',';
+  if (kc === 190) return '.';
+  if (kc === 191) return '/';
+  if (kc === 192) return '`';
+
+  // 3. Arabic Unicode fallback (in case driver injects KEYEVENTF_UNICODE only)
+  const rawKey = (e.key || '').toLowerCase();
+  if (ARABIC_TO_EN_KEY[rawKey]) return ARABIC_TO_EN_KEY[rawKey];
+
+  // 4. Standard key name fallback
+  if (rawKey === ' ') return 'space';
+  if (rawKey === '+') return '=';
+  return rawKey;
 }
 
 function normalizeKeyCombo(e) {
