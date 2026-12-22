@@ -61,7 +61,7 @@ function getDraftPath(filePath) {
 function extractPdfArgs(argv) {
   return argv
     .slice(1)
-    .filter((arg) => typeof arg === 'string' && arg.toLowerCase().endsWith('.pdf') && fs.existsSync(arg))
+    .filter((arg) => typeof arg === 'string' && /\.(pdf|docx?)$/i.test(arg) && fs.existsSync(arg))
     .map((arg) => path.resolve(arg));
 }
 
@@ -287,6 +287,47 @@ ipcMain.handle('get-initial-files', () => {
   return combined;
 });
 
+ipcMain.handle('convert-word-to-pdf', async (_event, rawPath) => {
+  try {
+    const resolved = path.resolve(String(rawPath || '').trim().replace(/^["']|["']$/g, ''));
+    if (!fs.existsSync(resolved)) return { ok: false, error: 'Word file not found.' };
+    const baseName = path.basename(resolved).replace(/\.(docx?)$/i, '');
+    const outDir = fs.mkdtempSync(path.join(app.getPath('temp'), 'expdf-word-'));
+    const tempPdfPath = path.join(outDir, `${baseName}.pdf`);
+    const scriptPath = path.join(__dirname, 'convert-word.ps1');
+
+    const { execFile } = require('child_process');
+    await new Promise((resolve, reject) => {
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-InputPath', resolved, '-OutputPath', tempPdfPath],
+        { timeout: 60000, windowsHide: true },
+        (err, _stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message || 'Microsoft Word conversion failed'));
+          resolve();
+        }
+      );
+    });
+
+    if (!fs.existsSync(tempPdfPath)) {
+      return { ok: false, error: 'Conversion did not produce a PDF.' };
+    }
+    const bytes = fs.readFileSync(tempPdfPath);
+    return {
+      ok: true,
+      bytes: new Uint8Array(bytes),
+      tempPdfPath,
+      name: `${baseName}.pdf`,
+      suggestedSavePath: path.join(path.dirname(resolved), `${baseName}.pdf`)
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Word conversion requires Microsoft Word (${err.message || String(err)})`
+    };
+  }
+});
+
 ipcMain.handle('translate-text', async (_event, payload) => {
   const text = String(payload?.text || '').trim();
   const target = String(payload?.target || 'ar').trim();
@@ -426,13 +467,14 @@ ipcMain.handle('read-pdf-file', (_event, rawPath) => {
 ipcMain.handle('save-pdf-file', async (e, payload) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender) || getTargetWindow();
-    const { filePath, saveAs, annotations, pagePlan, defaultName, bookmarks } = payload;
+    const { filePath, sourcePath, saveAs, annotations, pagePlan, defaultName, bookmarks } = payload;
     const isNewNotebook = !filePath || !fs.existsSync(filePath);
+    const hasTempSource = !!(sourcePath && fs.existsSync(sourcePath));
 
     let targetPath = filePath;
     if (saveAs || isNewNotebook) {
       const res = await dialog.showSaveDialog(win, {
-        title: isNewNotebook ? 'Save Notebook as PDF' : 'Save PDF As',
+        title: hasTempSource ? 'Save Converted Word as PDF' : (isNewNotebook ? 'Save Notebook as PDF' : 'Save PDF As'),
         defaultPath: filePath || defaultName || 'Untitled Notebook.pdf',
         filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
       });
@@ -445,7 +487,12 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
     let srcDoc = null;
     let srcCount = 0;
 
-    if (!isNewNotebook) {
+    if (hasTempSource && isNewNotebook) {
+      const sourceBytes = fs.readFileSync(sourcePath);
+      fs.writeFileSync(getBasePdfPath(targetPath), sourceBytes);
+      srcDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+      srcCount = srcDoc.getPageCount();
+    } else if (!isNewNotebook) {
       const basePath = getBasePdfPath(filePath);
       const metaPath = getAnnotationMetaPath(filePath);
 

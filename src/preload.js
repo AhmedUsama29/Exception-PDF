@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('api', {
 
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
   readPdfFile: (filePath) => ipcRenderer.invoke('read-pdf-file', filePath),
+  convertWordToPdf: (filePath) => ipcRenderer.invoke('convert-word-to-pdf', filePath),
   savePdfFile: (payload) => ipcRenderer.invoke('save-pdf-file', payload),
   revealInExplorer: (filePath) => ipcRenderer.send('reveal-in-explorer', filePath),
   copyText: (text) => ipcRenderer.send('copy-text', text),

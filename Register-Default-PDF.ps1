@@ -34,9 +34,13 @@ New-Item -Path $muiCache -Force | Out-Null
 Set-ItemProperty -Path $muiCache -Name "$electronExe.FriendlyAppName" -Value "Exception PDF"
 Set-ItemProperty -Path $muiCache -Name "$electronExe.ApplicationCompany" -Value "Exception PDF"
 
-# Associate as an "Open With" & Default Apps option for .pdf
+# Associate as an "Open With" & Default Apps option for .pdf (and optional "Open With" for Word docs)
 New-Item -Path "HKCU:\Software\Classes\.pdf\OpenWithProgids" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Software\Classes\.pdf\OpenWithProgids" -Name $progId -Value "" -Type String
+New-Item -Path "HKCU:\Software\Classes\.docx\OpenWithProgids" -Force | Out-Null
+Set-ItemProperty -Path "HKCU:\Software\Classes\.docx\OpenWithProgids" -Name $progId -Value "" -Type String
+New-Item -Path "HKCU:\Software\Classes\.doc\OpenWithProgids" -Force | Out-Null
+Set-ItemProperty -Path "HKCU:\Software\Classes\.doc\OpenWithProgids" -Name $progId -Value "" -Type String
 
 New-Item -Path "HKCU:\Software\ExceptionPDF\Capabilities\FileAssociations" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Software\ExceptionPDF\Capabilities" -Name "ApplicationName" -Value "Exception PDF"

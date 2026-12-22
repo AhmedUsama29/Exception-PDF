@@ -1050,17 +1050,32 @@ el.groupNameInput.addEventListener('keydown', (e) => {
 
 // ===== PDF Loading & Tabs =====
 async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = true } = {}) {
-  // If already open, just focus it (ignore blank Notebooks with empty path)
-  const existing = state.tabs.find((t) => t.path && t.path.toLowerCase() === String(rawPath).toLowerCase());
-  if (existing) {
-    if (activate) switchTab(existing.id);
-    return existing;
-  }
+  const isWordFile = /\.(docx?)$/i.test(String(rawPath || '').trim());
+  let res;
+  let suggestedSavePath = null;
+  let fromWord = false;
 
-  const res = await window.api.readPdfFile(rawPath);
-  if (!res.ok) {
-    showToast(res.error || 'Failed to open PDF', 2600);
-    return null;
+  if (isWordFile) {
+    showToast('Converting Word document to PDF…', 4000);
+    res = await window.api.convertWordToPdf(rawPath);
+    if (!res.ok) {
+      showToast(res.error || 'Failed to convert Word file', 3200);
+      return null;
+    }
+    suggestedSavePath = res.suggestedSavePath || null;
+    fromWord = true;
+  } else {
+    // If already open, just focus it (ignore blank Notebooks with empty path)
+    const existing = state.tabs.find((t) => t.path && t.path.toLowerCase() === String(rawPath).toLowerCase());
+    if (existing) {
+      if (activate) switchTab(existing.id);
+      return existing;
+    }
+    res = await window.api.readPdfFile(rawPath);
+    if (!res.ok) {
+      showToast(res.error || 'Failed to open PDF', 2600);
+      return null;
+    }
   }
 
   try {
@@ -1091,7 +1106,9 @@ async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = tr
 
     const tab = {
       id: uid(),
-      path: res.path,
+      path: fromWord ? '' : res.path,
+      sourcePath: fromWord ? res.tempPdfPath : null,
+      suggestedSavePath,
       name: res.name,
       pdfDoc,
       numPages: pagePlan.length,
@@ -1101,7 +1118,7 @@ async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = tr
       scrollLeft: savedPos?.scrollLeft || 0,
       groupId,
       annotations,
-      dirty: !!res.isDraft,
+      dirty: fromWord || !!res.isDraft,
       undoStack: [],
       redoStack: []
     };
@@ -2751,8 +2768,9 @@ async function saveActivePdf(saveAs = false) {
   const bmList = getTabBookmarks(tab);
   const res = await window.api.savePdfFile({
     filePath: tab.path,
+    sourcePath: tab.sourcePath || null,
     saveAs: saveAs || !tab.path,
-    defaultName: `${tab.name}.pdf`,
+    defaultName: tab.suggestedSavePath || `${tab.name}.pdf`,
     annotations: exportAnnotations,
     pagePlan: tab.pagePlan,
     bookmarks: bmList
@@ -2763,6 +2781,7 @@ async function saveActivePdf(saveAs = false) {
     return;
   }
   tab.path = res.path;
+  tab.sourcePath = null;
   tab.name = res.name;
   tab.isNotebook = false;
   tab.dirty = false;
@@ -3651,7 +3670,7 @@ window.addEventListener('drop', async (e) => {
     } catch {
       filePath = f.path || '';
     }
-    if (filePath && filePath.toLowerCase().endsWith('.pdf')) {
+    if (filePath && /\.(pdf|docx?)$/i.test(filePath)) {
       await openPdfPath(filePath);
     }
   }
