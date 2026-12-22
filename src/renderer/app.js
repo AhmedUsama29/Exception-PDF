@@ -63,6 +63,7 @@ const SHORTCUT_DEFS = [
   { id: 'eraser', label: 'Eraser', defaultKey: 'e' },
   { id: 'text', label: 'Text Tool', defaultKey: 't' },
   { id: 'snip', label: 'Snip Area to Note Page', defaultKey: 's' },
+  { id: 'laser', label: 'Laser Pointer', defaultKey: '' },
   { id: 'add_note_page', label: 'Add Blank Note Page', defaultKey: 'n' },
   { id: 'zoom_in', label: 'Zoom In', defaultKey: 'ctrl+=' },
   { id: 'zoom_out', label: 'Zoom Out', defaultKey: 'ctrl+-' },
@@ -181,6 +182,8 @@ const el = {
   toolEraser: document.getElementById('tool-eraser'),
   toolText: document.getElementById('tool-text'),
   toolSnip: document.getElementById('tool-snip'),
+  toolLaser: document.getElementById('tool-laser'),
+  laserOverlay: document.getElementById('laser-overlay'),
   btnAddNotePage: document.getElementById('btn-add-note-page'),
   btnNoteOptions: document.getElementById('btn-note-options'),
   popoverNote: document.getElementById('popover-note'),
@@ -417,14 +420,19 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
     highlighter: el.toolHl,
     eraser: el.toolEraser,
     text: el.toolText,
-    snip: el.toolSnip
+    snip: el.toolSnip,
+    laser: el.toolLaser
   };
   for (const [k, b] of Object.entries(btns)) {
-    b.classList.toggle('active', state.tool === k);
+    if (b) b.classList.toggle('active', state.tool === k);
   }
 
-  el.viewport.classList.remove('mode-scroll', 'mode-pen', 'mode-highlighter', 'mode-eraser', 'mode-text', 'mode-snip');
+  el.viewport.classList.remove('mode-scroll', 'mode-pen', 'mode-highlighter', 'mode-eraser', 'mode-text', 'mode-snip', 'mode-laser');
   el.viewport.classList.add(`mode-${state.tool}`);
+  if (el.laserOverlay) {
+    el.laserOverlay.classList.toggle('hidden', state.tool !== 'laser');
+    if (state.tool !== 'laser') clearLaserOverlay();
+  }
 
   el.penColorDot.style.background = state.penColor;
   el.hlColorDot.style.background = state.hlColor;
@@ -454,7 +462,8 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
       highlighter: 'Highlighter Mode (Scroll locked)',
       eraser: 'Eraser Mode (Scroll locked)',
       text: 'Text Mode (Click PDF to add text)',
-      snip: 'Snip Mode (Drag over area to copy to note page)'
+      snip: 'Snip Mode (Drag over area to copy to note page)',
+      laser: 'Laser Pointer (Temporary red trail)'
     };
     showToast(names[state.tool] || state.tool);
   }
@@ -2829,6 +2838,7 @@ function executeShortcutAction(actionId) {
     case 'eraser': setTool('eraser', { toggle: true }); break;
     case 'text': setTool('text', { toggle: true }); break;
     case 'snip': setTool('snip', { toggle: true }); break;
+    case 'laser': setTool('laser', { toggle: true }); break;
     case 'add_note_page': addNotePageAfterCurrent(state.noteTemplate); break;
     case 'zoom_in': if (tab) setZoom(tab.zoom + 0.15); break;
     case 'zoom_out': if (tab) setZoom(tab.zoom - 0.15); break;
@@ -3093,6 +3103,138 @@ el.toolHl.onclick = () => { closePopovers(); setTool('highlighter', { toggle: tr
 el.toolEraser.onclick = () => { closePopovers(); setTool('eraser', { toggle: true }); };
 el.toolText.onclick = () => { closePopovers(); setTool('text', { toggle: true }); };
 el.toolSnip.onclick = () => { closePopovers(); setTool('snip', { toggle: true }); };
+el.toolLaser?.addEventListener('click', () => { closePopovers(); setTool('laser', { toggle: true }); });
+
+// ===== Red Laser Pointer (temporary glowing trail, never edits or dirties the PDF!) =====
+const LASER_FADE_MS = 1400;
+let laserTrail = []; // { x, y, t, down }
+let laserCursor = null; // { x, y }
+let laserRaf = null;
+let laserDown = false;
+
+function resizeLaserCanvas() {
+  if (!el.laserOverlay) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  el.laserOverlay.width = Math.floor(window.innerWidth * dpr);
+  el.laserOverlay.height = Math.floor(window.innerHeight * dpr);
+  const ctx = el.laserOverlay.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function clearLaserOverlay() {
+  laserTrail = [];
+  laserCursor = null;
+  laserDown = false;
+  if (laserRaf !== null) {
+    cancelAnimationFrame(laserRaf);
+    laserRaf = null;
+  }
+  if (el.laserOverlay) {
+    const ctx = el.laserOverlay.getContext('2d');
+    ctx.clearRect(0, 0, el.laserOverlay.width, el.laserOverlay.height);
+  }
+}
+
+function drawLaserFrame() {
+  laserRaf = null;
+  if (!el.laserOverlay || state.tool !== 'laser') {
+    clearLaserOverlay();
+    return;
+  }
+  if (el.laserOverlay.width === 0) resizeLaserCanvas();
+  const ctx = el.laserOverlay.getContext('2d');
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+  const now = performance.now();
+  laserTrail = laserTrail.filter((p) => now - p.t < LASER_FADE_MS);
+
+  // Draw glowing red laser trail segments with smooth fade-out
+  if (laserTrail.length > 1) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < laserTrail.length; i++) {
+      const a = laserTrail[i - 1];
+      const b = laserTrail[i];
+      if (!b.connected) continue;
+      const life = Math.max(0, 1 - (now - b.t) / LASER_FADE_MS);
+      const alpha = life * life;
+      // Outer red glow
+      ctx.strokeStyle = `rgba(239, 68, 68, ${(alpha * 0.45).toFixed(3)})`;
+      ctx.lineWidth = 4 + life * 8;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      // Inner hot red/white core
+      ctx.strokeStyle = `rgba(255, 220, 220, ${(alpha * 0.95).toFixed(3)})`;
+      ctx.lineWidth = 1.5 + life * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Draw live glowing red dot cursor
+  if (laserCursor) {
+    ctx.save();
+    const grad = ctx.createRadialGradient(laserCursor.x, laserCursor.y, 1, laserCursor.x, laserCursor.y, 15);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    grad.addColorStop(0.28, 'rgba(239, 68, 68, 0.95)');
+    grad.addColorStop(0.6, 'rgba(239, 68, 68, 0.35)');
+    grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(laserCursor.x, laserCursor.y, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Keep animating ONLY while trail points remain -> 0% idle CPU!
+  if (laserTrail.length > 0) {
+    laserRaf = requestAnimationFrame(drawLaserFrame);
+  }
+}
+
+function scheduleLaserFrame() {
+  if (laserRaf === null) laserRaf = requestAnimationFrame(drawLaserFrame);
+}
+
+window.addEventListener('resize', () => { if (state.tool === 'laser') resizeLaserCanvas(); });
+el.viewport.addEventListener('pointerdown', (e) => {
+  if (state.tool !== 'laser' || e.button !== 0) return;
+  e.stopPropagation();
+  e.preventDefault();
+  resizeLaserCanvas();
+  laserDown = true;
+  laserCursor = { x: e.clientX, y: e.clientY };
+  laserTrail.push({ x: e.clientX, y: e.clientY, t: performance.now(), connected: false });
+  scheduleLaserFrame();
+}, true);
+el.viewport.addEventListener('pointermove', (e) => {
+  if (state.tool !== 'laser') return;
+  laserCursor = { x: e.clientX, y: e.clientY };
+  if (laserDown) {
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+    const list = events && events.length ? events : [e];
+    const now = performance.now();
+    for (const ev of list) {
+      laserTrail.push({ x: ev.clientX, y: ev.clientY, t: now, connected: true });
+    }
+  }
+  scheduleLaserFrame();
+}, true);
+const stopLaserStroke = () => { laserDown = false; };
+window.addEventListener('pointerup', stopLaserStroke);
+window.addEventListener('pointercancel', stopLaserStroke);
+el.viewport.addEventListener('pointerleave', () => {
+  if (state.tool !== 'laser') return;
+  laserCursor = null;
+  laserDown = false;
+  scheduleLaserFrame();
+});
 el.btnAddNotePage.onclick = () => { closePopovers(); addNotePageAfterCurrent(state.noteTemplate); };
 el.btnNoteOptions.onclick = (e) => {
   e.stopPropagation();

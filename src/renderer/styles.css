@@ -641,6 +641,29 @@ html, body {
   cursor: crosshair;
 }
 
+#viewport.mode-laser {
+  cursor: none;
+}
+
+.laser-btn.active {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+#laser-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 950;
+}
+
+/* Disable text note interaction in laser mode too */
+#viewport.mode-laser .text-note,
+#viewport.mode-laser .text-note * {
+  pointer-events: none !important;
+}
+
 #viewport.mode-eraser {
   cursor: cell;
 }

@@ -142,6 +142,10 @@
           <span class="tb-label">Snip</span>
         </button>
 
+        <button id="tool-laser" class="tb-btn tool-btn laser-btn" data-tool="laser" title="Laser Pointer (fades automatically, never edits PDF)" aria-label="Laser Pointer">
+          <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="3.4" fill="#ef4444"/><circle cx="10" cy="10" r="6.2" fill="none" stroke="#ef4444" stroke-opacity="0.5" stroke-width="1.6"/><circle cx="10" cy="10" r="1.3" fill="#ffffff"/></svg>
+        </button>
+
         <div class="tool-split">
           <button id="btn-add-note-page" class="tb-btn" title="Add blank note page after current slide (N)">
             <svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M5 2.5A1.5 1.5 0 0 0 3.5 4v12A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5V4A1.5 1.5 0 0 0 15 2.5H5Zm0 1.5h10v12H5V4Zm4.25 2.5v2.75H6.5v1.5h2.75v2.75h1.5v-2.75h2.75v-1.5h-2.75V6.5h-1.5Z"/></svg>
@@ -357,6 +361,9 @@
 
     <!-- Live Eraser Cursor Preview -->
     <div id="eraser-cursor" class="hidden"></div>
+
+    <!-- Single-layer Red Laser Pointer Overlay (zero extra canvases per page!) -->
+    <canvas id="laser-overlay" class="hidden"></canvas>
 
     <!-- Slide Bookmarks Popover -->
     <div id="popover-bookmarks" class="bookmarks-popover hidden">
