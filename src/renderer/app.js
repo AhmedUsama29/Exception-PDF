@@ -435,7 +435,11 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
   el.viewport.classList.add(`mode-${state.tool}`);
   if (el.laserOverlay) {
     el.laserOverlay.classList.toggle('hidden', state.tool !== 'laser');
-    if (state.tool !== 'laser') clearLaserOverlay();
+    if (state.tool === 'laser') {
+      resizeLaserCanvas();
+    } else {
+      clearLaserOverlay();
+    }
   }
 
   el.penColorDot.style.background = state.penColor;
@@ -3252,7 +3256,7 @@ el.toolSnip.onclick = () => { closePopovers(); setTool('snip', { toggle: true })
 el.toolLaser?.addEventListener('click', () => { closePopovers(); setTool('laser', { toggle: true }); });
 
 // ===== Red Laser Pointer (temporary glowing trail, never edits or dirties the PDF!) =====
-const LASER_FADE_MS = 1400;
+const LASER_FADE_MS = 2800;
 let laserTrail = []; // { x, y, t, down }
 let laserCursor = null; // { x, y }
 let laserRaf = null;
