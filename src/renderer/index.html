@@ -382,18 +382,23 @@
       <div id="bm-list" class="bm-list"></div>
     </div>
 
-    <!-- Translate to Arabic Popover -->
+    <!-- Translate Popover (EN↔AR / Auto) -->
     <div id="popover-translate" class="translate-popover hidden">
       <div class="tr-header">
-        <span>Translate → العربية</span>
+        <select id="tr-dir" class="tr-dir-select" title="Translation direction">
+          <option value="auto|ar">Auto → العربية</option>
+          <option value="en|ar">EN → العربية</option>
+          <option value="ar|en">العربية → EN</option>
+          <option value="auto|en">Auto → EN</option>
+        </select>
         <button id="tr-close" class="icon-btn" type="button" title="Close">✕</button>
       </div>
       <textarea id="tr-source" rows="3" placeholder="Select text in the PDF or type/paste here..."></textarea>
       <div class="tr-actions">
-        <button id="tr-run" class="primary-btn" type="button">ترجم للعربي</button>
+        <button id="tr-run" class="primary-btn" type="button">Translate / ترجم</button>
         <button id="tr-copy" class="secondary-btn" type="button">Copy</button>
       </div>
-      <div id="tr-result" class="tr-result" dir="rtl" placeholder="الترجمة هتظهر هنا...">الترجمة هتظهر هنا...</div>
+      <div id="tr-result" class="tr-result" dir="rtl">الترجمة هتظهر هنا...</div>
     </div>
 
     <!-- Floating Text Selection Action Bar (Copy / Highlight / Translate) -->

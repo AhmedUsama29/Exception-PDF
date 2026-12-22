@@ -59,6 +59,7 @@ const el = {
   bmList: document.getElementById('bm-list'),
   sheetTranslate: document.getElementById('sheet-translate'),
   trClose: document.getElementById('tr-close'),
+  trDir: document.getElementById('tr-dir'),
   trSource: document.getElementById('tr-source'),
   trRun: document.getElementById('tr-run'),
   trCopy: document.getElementById('tr-copy'),
@@ -930,10 +931,15 @@ function renderBookmarksSheet() {
 async function translateToArabic(text) {
   const txt = String(text || el.trSource.value || '').trim();
   if (!txt) return;
+  const val = el.trDir?.value || 'auto|ar';
+  const [srcLang, targetLang] = val.split('|');
+  const isTargetAr = targetLang === 'ar';
   el.trSource.value = txt;
-  el.trResult.textContent = 'جاري الترجمة...';
+  el.trResult.dir = isTargetAr ? 'rtl' : 'ltr';
+  el.trResult.style.textAlign = isTargetAr ? 'right' : 'left';
+  el.trResult.textContent = isTargetAr ? 'جاري الترجمة...' : 'Translating...';
   try {
-    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(txt.slice(0, 4000))}`);
+    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(srcLang)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(txt.slice(0, 4000))}`);
     if (res.ok) {
       const data = await res.json();
       const out = Array.isArray(data?.[0]) ? data[0].map((s) => s?.[0] || '').join('') : '';
@@ -941,11 +947,12 @@ async function translateToArabic(text) {
     }
   } catch {}
   try {
-    const res2 = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(txt.slice(0, 500))}&langpair=en|ar`);
+    const pairSrc = srcLang === 'auto' ? (isTargetAr ? 'en' : 'ar') : srcLang;
+    const res2 = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(txt.slice(0, 500))}&langpair=${encodeURIComponent(pairSrc)}|${encodeURIComponent(targetLang)}`);
     const d2 = await res2.json();
-    el.trResult.textContent = d2?.responseData?.translatedText || 'تعذر الاتصال بخدمة الترجمة.';
+    el.trResult.textContent = d2?.responseData?.translatedText || 'Could not reach translation service.';
   } catch {
-    el.trResult.textContent = 'تعذر الاتصال بخدمة الترجمة.';
+    el.trResult.textContent = 'Could not reach translation service.';
   }
 }
 
@@ -1014,9 +1021,15 @@ el.bmSave.onclick = () => {
 
 el.btnTranslate.onclick = () => {
   const sel = window.getSelection()?.toString()?.trim() || '';
+  if (sel && el.trDir) {
+    el.trDir.value = /[\u0600-\u06FF]/.test(sel) ? 'ar|en' : 'en|ar';
+  }
   el.sheetTranslate.classList.remove('hidden');
   if (sel) translateToArabic(sel);
 };
+el.trDir?.addEventListener('change', () => {
+  if (el.trSource.value.trim()) translateToArabic();
+});
 el.trClose.onclick = () => el.sheetTranslate.classList.add('hidden');
 el.sheetTranslate.onclick = (e) => { if (e.target === el.sheetTranslate) el.sheetTranslate.classList.add('hidden'); };
 el.trRun.onclick = () => translateToArabic();

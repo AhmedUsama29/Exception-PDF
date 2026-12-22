@@ -110,12 +110,17 @@
     <div id="sheet-translate" class="sheet hidden">
       <div class="sheet-card">
         <div class="sheet-header">
-          <span>Translate → العربية</span>
+          <select id="tr-dir" style="height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--text);font-size:13px;font-weight:600;">
+            <option value="auto|ar">Auto → العربية</option>
+            <option value="en|ar">EN → العربية</option>
+            <option value="ar|en">العربية → EN</option>
+            <option value="auto|en">Auto → EN</option>
+          </select>
           <button id="tr-close" class="icon-btn">✕</button>
         </div>
         <textarea id="tr-source" rows="3" placeholder="Select PDF text or type/paste here..."></textarea>
         <div class="tr-actions">
-          <button id="tr-run" class="primary-btn">ترجم للعربي</button>
+          <button id="tr-run" class="primary-btn">Translate / ترجم</button>
           <button id="tr-copy" class="secondary-btn">Copy</button>
         </div>
         <div id="tr-result" class="tr-result" dir="rtl">الترجمة هتظهر هنا...</div>

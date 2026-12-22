@@ -127,6 +127,7 @@ const el = {
   btnTranslate: document.getElementById('btn-translate'),
   popoverTranslate: document.getElementById('popover-translate'),
   trClose: document.getElementById('tr-close'),
+  trDir: document.getElementById('tr-dir'),
   trSource: document.getElementById('tr-source'),
   trRun: document.getElementById('tr-run'),
   trCopy: document.getElementById('tr-copy'),
@@ -3997,15 +3998,23 @@ async function runTranslateToArabic(sourceText) {
     el.trResult.classList.add('is-muted');
     return;
   }
+  const hasArabic = /[\u0600-\u06FF]/.test(txt);
+  const val = el.trDir?.value || 'auto|ar';
+  const [srcLang, targetLang] = val.split('|');
+  const isTargetAr = targetLang === 'ar';
+
   el.trSource.value = txt;
-  el.trResult.textContent = 'جاري الترجمة...';
+  el.trResult.dir = isTargetAr ? 'rtl' : 'ltr';
+  el.trResult.style.textAlign = isTargetAr ? 'right' : 'left';
+  el.trResult.textContent = isTargetAr ? 'جاري الترجمة...' : 'Translating...';
   el.trResult.classList.add('is-muted');
-  const res = await window.api.translateText(txt, 'ar');
+
+  const res = await window.api.translateText(txt, targetLang, srcLang || (hasArabic ? 'ar' : 'auto'));
   if (res?.ok && res.translated) {
     el.trResult.textContent = res.translated;
     el.trResult.classList.remove('is-muted');
   } else {
-    el.trResult.textContent = res?.error || 'تعذر الاتصال بخدمة الترجمة.';
+    el.trResult.textContent = res?.error || 'Could not reach translation service.';
     el.trResult.classList.add('is-muted');
   }
 }
@@ -4019,11 +4028,20 @@ function openTranslatePopover(prefillText = '') {
   el.popoverTranslate.style.left = `${Math.max(185, Math.min(window.innerWidth - 185, rect.left + rect.width / 2))}px`;
   el.popoverTranslate.classList.remove('hidden');
   if (prefillText) {
+    // Auto-flip direction if the selected text is Arabic
+    if (el.trDir && /[\u0600-\u06FF]/.test(prefillText)) {
+      el.trDir.value = 'ar|en';
+    } else if (el.trDir && el.trDir.value === 'ar|en') {
+      el.trDir.value = 'en|ar';
+    }
     runTranslateToArabic(prefillText);
   } else {
     setTimeout(() => el.trSource.focus(), 20);
   }
 }
+el.trDir?.addEventListener('change', () => {
+  if (el.trSource.value.trim()) runTranslateToArabic();
+});
 
 el.btnTranslate.addEventListener('click', (e) => {
   e.stopPropagation();
