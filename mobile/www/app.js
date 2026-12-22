@@ -1053,7 +1053,7 @@ checkIncomingAndroidPdf();
 
 // Lightweight silent update check on Android (opens latest APK download on tap)
 (async function checkMobileUpdate() {
-  const CURRENT_VER = '1.0.10';
+  const CURRENT_VER = '1.0.11';
   const cmp = (a, b) => {
     const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
     const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
