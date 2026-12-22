@@ -5078,27 +5078,30 @@ async function init() {
   }
 
   const initialFiles = await window.api.getInitialFiles();
-  if (initialFiles && initialFiles.length > 0) {
-    for (let i = 0; i < initialFiles.length; i++) {
-      await openPdfPath(initialFiles[i], { activate: i === 0 });
-    }
-  } else if (cfg?.restoreSession && cfg?.openTabs?.length) {
+  const hasInitialFiles = Array.isArray(initialFiles) && initialFiles.length > 0;
+  const shouldRestore = !!(cfg?.restoreSession && cfg?.openTabs?.length);
+
+  if (shouldRestore) {
     for (const t of cfg.openTabs) {
       await openPdfPath(t.path, {
         groupId: t.groupId || null,
         zoom: t.zoom || 1.15,
-        activate: t.path === cfg.activePath
+        activate: !hasInitialFiles && t.path === cfg.activePath
       });
     }
-    if (!state.activeTabId && state.tabs.length) {
-      state.activeTabId = state.tabs[0].id;
-    }
-    renderTabs();
-    await renderActiveTab();
-  } else {
-    renderTabs();
-    await renderActiveTab();
   }
+
+  if (hasInitialFiles) {
+    for (let i = 0; i < initialFiles.length; i++) {
+      await openPdfPath(initialFiles[i], { activate: i === 0 });
+    }
+  }
+
+  if (!state.activeTabId && state.tabs.length) {
+    state.activeTabId = state.tabs[0].id;
+  }
+  renderTabs();
+  await renderActiveTab();
 }
 
 init();
