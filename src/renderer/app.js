@@ -157,6 +157,7 @@ const el = {
   audioChannels: document.getElementById('audio-channels'),
   audioStopAll: document.getElementById('audio-stop-all'),
   btnSaveAs: document.getElementById('btn-save-as'),
+  btnPrint: document.getElementById('btn-print'),
   btnShortcuts: document.getElementById('btn-shortcuts'),
   btnInvertPdf: document.getElementById('btn-invert-pdf'),
   btnTheme: document.getElementById('btn-theme'),
@@ -2801,6 +2802,23 @@ async function saveActivePdf(saveAs = false) {
   showToast('Saved!', 1400);
 }
 
+async function printActivePdf() {
+  const tab = getActiveTab();
+  if (!tab) return;
+  if (!tab.path || tab.dirty) {
+    // Save changes first so printed pages include all ink, highlights, text notes & side notes!
+    await saveActivePdf(!tab.path);
+    if (!tab.path) return;
+  }
+  showToast('Opening print dialog…', 1500);
+  const res = await window.api.printPdf({ filePath: tab.path });
+  if (!res?.ok && res?.error) {
+    showToast(`Print failed: ${res.error}`, 3000);
+  }
+}
+
+el.btnPrint?.addEventListener('click', () => printActivePdf());
+
 // ===== Shortcuts System =====
 function normalizeKeyCombo(e) {
   const parts = [];
@@ -2977,6 +2995,13 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 's') {
     e.preventDefault();
     saveActivePdf(true);
+    return;
+  }
+
+  // Built-in Ctrl+P for Print
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+    e.preventDefault();
+    printActivePdf();
     return;
   }
 

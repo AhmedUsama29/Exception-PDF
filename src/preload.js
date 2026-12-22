@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   readPdfFile: (filePath) => ipcRenderer.invoke('read-pdf-file', filePath),
   convertWordToPdf: (filePath) => ipcRenderer.invoke('convert-word-to-pdf', filePath),
   savePdfFile: (payload) => ipcRenderer.invoke('save-pdf-file', payload),
+  printPdf: (payload) => ipcRenderer.invoke('print-pdf', payload),
   revealInExplorer: (filePath) => ipcRenderer.send('reveal-in-explorer', filePath),
   copyText: (text) => ipcRenderer.send('copy-text', text),
   translateText: (text, target = 'ar', source = 'auto') => ipcRenderer.invoke('translate-text', { text, target, source }),

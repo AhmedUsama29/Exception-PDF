@@ -328,6 +328,38 @@ ipcMain.handle('convert-word-to-pdf', async (_event, rawPath) => {
   }
 });
 
+ipcMain.handle('print-pdf', async (_event, payload) => {
+  try {
+    const filePath = payload?.filePath;
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { ok: false, error: 'Please save the document first before printing.' };
+    }
+    // Open in a lightweight hidden Chromium PDF viewer window & show native Windows Print dialog
+    const printWin = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1100,
+      webPreferences: {
+        sandbox: false
+      }
+    });
+    await printWin.loadURL(`file:///${path.resolve(filePath).replace(/\\/g, '/')}`);
+    await new Promise((r) => setTimeout(r, 450));
+    return await new Promise((resolve) => {
+      printWin.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
+        try { printWin.destroy(); } catch {}
+        if (!success && failureReason && failureReason !== 'cancelled' && failureReason !== 'canceled') {
+          resolve({ ok: false, error: failureReason });
+        } else {
+          resolve({ ok: true, canceled: !success });
+        }
+      });
+    });
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
 ipcMain.handle('translate-text', async (_event, payload) => {
   const text = String(payload?.text || '').trim();
   const source = String(payload?.source || 'auto').trim();
