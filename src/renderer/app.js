@@ -1275,13 +1275,10 @@ async function switchTab(tabId) {
   saveConfig();
 }
 
-function closeTab(tabId) {
+function finalizeCloseTab(tabId) {
   const idx = state.tabs.findIndex((t) => t.id === tabId);
   if (idx === -1) return;
   const tab = state.tabs[idx];
-  if (tab.dirty && !confirm(`"${tab.name}" has unsaved changes. Close without saving?`)) {
-    return;
-  }
   if (tab.id === state.activeTabId) {
     tab.scrollTop = el.viewport.scrollTop;
     tab.scrollLeft = el.viewport.scrollLeft;
@@ -1295,6 +1292,22 @@ function closeTab(tabId) {
   renderTabs();
   renderActiveTab();
   saveConfig();
+}
+
+function closeTab(tabId) {
+  const idx = state.tabs.findIndex((t) => t.id === tabId);
+  if (idx === -1) return;
+  const tab = state.tabs[idx];
+  if (tab.dirty) {
+    pendingCloseTabId = tab.id;
+    el.closeModalMsg.textContent = `"${tab.name}" has unsaved changes. Would you like to save before closing this tab?`;
+    el.closeDiscardBtn.textContent = 'Discard';
+    el.closeKeepBtn.textContent = 'Cancel';
+    el.closeSaveBtn.textContent = 'Save & Close';
+    el.closeModal.classList.remove('hidden');
+    return;
+  }
+  finalizeCloseTab(tabId);
 }
 
 // ===== Rendering PDF + Annotation Layers =====
@@ -4532,22 +4545,53 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
 }
 
 // ===== Close Warning Modal (Save / Keep in Session / Discard) =====
+let pendingCloseTabId = null;
+
 function hideCloseModal() {
+  pendingCloseTabId = null;
+  el.closeDiscardBtn.textContent = 'Discard Changes';
+  el.closeKeepBtn.textContent = 'Keep in Session';
+  el.closeSaveBtn.textContent = 'Save & Close';
   el.closeModal.classList.add('hidden');
 }
 
 el.closeModalX.onclick = hideCloseModal;
 
 el.closeSaveBtn.onclick = async () => {
+  if (pendingCloseTabId) {
+    const tabId = pendingCloseTabId;
+    const tab = state.tabs.find((t) => t.id === tabId);
+    hideCloseModal();
+    if (!tab) return;
+    const exportAnn = await prepareAnnotationsForExport(tab);
+    const res = await window.api.savePdfFile({
+      filePath: tab.path,
+      sourcePath: tab.sourcePath || null,
+      saveAs: !tab.path,
+      defaultName: tab.suggestedSavePath || `${tab.name}.pdf`,
+      annotations: exportAnn,
+      pagePlan: tab.pagePlan,
+      bookmarks: getTabBookmarks(tab)
+    });
+    if (res?.ok) {
+      tab.dirty = false;
+      if (tab.path) await window.api.clearDraft(tab.path);
+      finalizeCloseTab(tabId);
+    }
+    return;
+  }
   try {
     const dirtyTabs = state.tabs.filter((t) => t.dirty);
     for (const tab of dirtyTabs) {
+      const exportAnn = await prepareAnnotationsForExport(tab);
       const res = await window.api.savePdfFile({
         filePath: tab.path,
+        sourcePath: tab.sourcePath || null,
         saveAs: false,
-        defaultName: `${tab.name}.pdf`,
-        annotations: tab.annotations,
-        pagePlan: tab.pagePlan
+        defaultName: tab.suggestedSavePath || `${tab.name}.pdf`,
+        annotations: exportAnn,
+        pagePlan: tab.pagePlan,
+        bookmarks: getTabBookmarks(tab)
       });
       if (res.ok) {
         tab.dirty = false;
@@ -4561,6 +4605,10 @@ el.closeSaveBtn.onclick = async () => {
 };
 
 el.closeKeepBtn.onclick = async () => {
+  if (pendingCloseTabId) {
+    hideCloseModal();
+    return;
+  }
   try {
     const dirtyTabs = state.tabs.filter((t) => t.dirty);
     for (const tab of dirtyTabs) {
@@ -4577,6 +4625,14 @@ el.closeKeepBtn.onclick = async () => {
 };
 
 el.closeDiscardBtn.onclick = async () => {
+  if (pendingCloseTabId) {
+    const tabId = pendingCloseTabId;
+    const tab = state.tabs.find((t) => t.id === tabId);
+    hideCloseModal();
+    if (tab?.path) await window.api.clearDraft(tab.path);
+    finalizeCloseTab(tabId);
+    return;
+  }
   try {
     for (const tab of state.tabs) {
       if (tab.path) await window.api.clearDraft(tab.path);
@@ -4588,6 +4644,10 @@ el.closeDiscardBtn.onclick = async () => {
 };
 
 window.api.onRequestCloseCheck(async () => {
+  pendingCloseTabId = null;
+  el.closeDiscardBtn.textContent = 'Discard Changes';
+  el.closeKeepBtn.textContent = 'Keep in Session';
+  el.closeSaveBtn.textContent = 'Save & Close';
   const dirtyTabs = state.tabs.filter((t) => t.dirty);
   if (dirtyTabs.length === 0) {
     await saveConfig();
