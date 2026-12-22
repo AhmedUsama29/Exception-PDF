@@ -1,16 +1,19 @@
-## Exception PDF v1.0.7 — Major Performance & Smoothness Update (Windows & Android)
+## Exception PDF v1.0.8 — Windows & Android
 
-### Mobile Zoom & Performance Overhaul (`ExceptionPDF-Android.apk`)
-- **True Lazy Page Virtualization (`IntersectionObserver`)**: only visible pages (+1 buffer page) allocate GPU canvases; far off-screen pages are automatically evicted (`0×0`), slashing memory usage by **80%+** even on large PDFs at 300% zoom.
-- **Smart Canvas Pixel Cap (`2M px`)**: prevents Android WebView GPU freezes, black screens, and lag at high zoom levels while keeping text razor-sharp.
-- **Instant Pinch-to-Zoom**: GPU-accelerated pinch anchored at the exact midpoint between your fingers, with immediate `RenderTask` cancellation and exact `{ pageNum, fracY, fracX }` scroll restoration — **never freezes and never jumps to page 1**.
-- **Debounced Persistence**: reading position saves are debounced (`600ms`) instead of blocking `localStorage` on every scroll frame.
+### New Features
+- **Custom Exception PDF Viewer Icon** (Windows `.ico`, Electron window/taskbar, File Explorer `.pdf` associations, Android launcher icons & PWA manifest)
+- **Smart Auto-Named Bookmarks** (Windows & Android): opening the bookmark dialog automatically pre-fills and selects the slide's title (largest-font heading) instead of an empty textbox
+- **Open Word Documents (`.docx` / `.doc`) as PDF** (Windows): right-click *Open With → Exception PDF* or drag & drop converts Word files with zero extra bloat via installed Microsoft Word COM and prompts you to save as `.pdf`
+- **Red Laser Pointer Tool** (Windows): compact icon-only glowing red laser pointer in the top toolbar with a smooth auto-fading trail (`1.4s`) — never edits or dirties the PDF, and assignable in *Shortcuts*
+- **Translation Direction Options** (Windows & Android): choose `Auto → AR`, `EN → AR`, `AR → EN`, or `Auto → EN` with automatic Arabic detection and RTL/LTR alignment switching
+- **Print PDF (`Ctrl+P`)** (Windows): opens a clean native Chromium Print Preview window (saves pending edits first so all ink, highlights, Arabic text notes, and side notes are included)
+- **Duplicate Tab** (Windows): right-click any tab → *Duplicate tab* opens an instant zero-RAM copy right beside it with the same page, zoom, group, and annotations
 
-### Desktop Performance Overhaul (`ExceptionPDF.zip`)
-- **Lazy On-Demand PDF Rendering (`IntersectionObserver`)**: large 50–300 page PDFs now open and zoom **5×–10× faster** by allocating and rendering only visible pages (+ buffer) with `RenderTask` cancellation and an `8M px` safety cap.
-- **Cached PDF Page Objects**: eliminates repeated `pdfDoc.getPage()` IPC awaits on every zoom change.
-- **Deduplicated & `rAF`-Throttled Scroll Handler**: removed duplicate scroll listener for butter-smooth 60–120fps scrolling.
+### UI & Bug Fixes
+- **Decluttered Top-Right Toolbar** (Windows): keeps only **Translate**, **Audio**, **Print**, **Save**, and **`⋮` More** visible — grouping *Save As…*, *Split Screen*, *Shortcuts*, *Dark Page (Invert PDF)*, and *Dark / Light Theme* inside the clean `⋮` menu
+- **Scrollbar Cursor Fix** (Windows): cursor now switches cleanly back to the default arrow when hovering over vertical/horizontal scrollbars in every tool mode
+- **File Explorer Icon Refresh** (Windows): `Register-Default-PDF.ps1` now sets `Applications\electron.exe\DefaultIcon` and triggers `SHChangeNotify` + `ie4uinit.exe -show`
 
 ### Downloads
-- **Windows:** download `ExceptionPDF.zip`, extract anywhere, double-click **`ExceptionPDF.vbs`** (optional: run `Set-As-Default-PDF.bat` once to set as default `.pdf` viewer).
+- **Windows:** download `ExceptionPDF.zip`, extract anywhere, double-click **`ExceptionPDF.vbs`** (optional: run `Set-As-Default-PDF.bat` once to set as default `.pdf` viewer & refresh icons).
 - **Android:** download and install `ExceptionPDF-Android.apk`.
