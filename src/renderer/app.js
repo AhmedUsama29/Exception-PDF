@@ -395,7 +395,7 @@ function rememberReadingPosition(tab) {
   }
 }
 
-async function saveConfig() {
+async function saveConfig({ restoreSession = false } = {}) {
   if (IS_SPLIT_MODE) return;
   const active = getActiveTab();
   if (active && active.path && el.viewport) {
@@ -421,8 +421,11 @@ async function saveConfig() {
     readingPositions: state.readingPositions,
     bookmarks: state.bookmarks,
     reminder: state.reminder,
-    openTabs: state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom })),
-    activePath: active?.path || null
+    restoreSession: !!restoreSession,
+    openTabs: restoreSession
+      ? state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom }))
+      : [],
+    activePath: restoreSession ? (active?.path || null) : null
   };
   await window.api.saveConfig(cfg);
 }
@@ -4940,7 +4943,7 @@ el.closeKeepBtn.onclick = async () => {
         pagePlan: tab.pagePlan
       });
     }
-    await saveConfig();
+    await saveConfig({ restoreSession: true });
   } finally {
     window.api.forceClose();
   }
@@ -5079,7 +5082,7 @@ async function init() {
     for (let i = 0; i < initialFiles.length; i++) {
       await openPdfPath(initialFiles[i], { activate: i === 0 });
     }
-  } else if (cfg?.openTabs?.length) {
+  } else if (cfg?.restoreSession && cfg?.openTabs?.length) {
     for (const t of cfg.openTabs) {
       await openPdfPath(t.path, {
         groupId: t.groupId || null,
