@@ -86,7 +86,7 @@ const state = {
   groups: [], // { id, name, color, collapsed }
   readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
   bookmarks: {}, // { [lowercasePath]: [{ pageNum, pageKey, label, createdAt }] }
-  reminder: { enabled: false, intervalMin: 10, message: 'اذكر الله' },
+  reminder: { enabled: true, intervalMin: 5, message: 'صلي على النبي' },
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -4778,7 +4778,7 @@ let reminderHideTimer = null;
 
 function showReminderBanner(msg) {
   if (!el.reminderBanner) return;
-  el.reminderBannerText.textContent = msg || state.reminder.message || 'اذكر الله';
+  el.reminderBannerText.textContent = msg || state.reminder.message || 'صلي على النبي';
   el.reminderBanner.classList.remove('hidden');
   clearTimeout(reminderHideTimer);
   reminderHideTimer = setTimeout(() => el.reminderBanner.classList.add('hidden'), 7000);
@@ -4804,21 +4804,21 @@ el.btnReminder?.addEventListener('click', (e) => {
   e.stopPropagation();
   closePopovers();
   el.rmEnabled.checked = !!state.reminder.enabled;
-  el.rmInterval.value = String(state.reminder.intervalMin || 10);
-  el.rmMessage.value = state.reminder.message || 'اذكر الله';
+  el.rmInterval.value = String(state.reminder.intervalMin || 5);
+  el.rmMessage.value = state.reminder.message || 'صلي على النبي';
   el.popoverReminder.style.top = '82px';
   el.popoverReminder.style.right = '12px';
   el.popoverReminder.classList.remove('hidden');
 });
 el.rmClose?.addEventListener('click', () => el.popoverReminder.classList.add('hidden'));
 el.rmTestBtn?.addEventListener('click', () => {
-  showReminderBanner(el.rmMessage.value.trim() || 'اذكر الله');
+  showReminderBanner(el.rmMessage.value.trim() || 'صلي على النبي');
 });
 el.rmSaveBtn?.addEventListener('click', () => {
   state.reminder = {
     enabled: !!el.rmEnabled.checked,
-    intervalMin: Math.max(1, parseInt(el.rmInterval.value, 10) || 10),
-    message: el.rmMessage.value.trim() || 'اذكر الله'
+    intervalMin: Math.max(1, parseInt(el.rmInterval.value, 10) || 5),
+    message: el.rmMessage.value.trim() || 'صلي على النبي'
   };
   applyReminderSchedule();
   saveConfig();
@@ -5009,8 +5009,8 @@ async function init() {
     if (cfg.reminder && typeof cfg.reminder === 'object') {
       state.reminder = {
         enabled: !!cfg.reminder.enabled,
-        intervalMin: Math.max(1, parseInt(cfg.reminder.intervalMin, 10) || 10),
-        message: String(cfg.reminder.message || 'اذكر الله')
+        intervalMin: Math.max(1, parseInt(cfg.reminder.intervalMin, 10) || 5),
+        message: String(cfg.reminder.message || 'صلي على النبي')
       };
     }
   }
