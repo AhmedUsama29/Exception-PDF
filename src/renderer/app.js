@@ -194,6 +194,7 @@ const el = {
   btnPrevPage: document.getElementById('btn-prev-page'),
   btnNextPage: document.getElementById('btn-next-page'),
   btnBookmark: document.getElementById('btn-bookmark'),
+  btnCopySlide: document.getElementById('btn-copy-slide'),
   bmIconOutline: document.getElementById('bm-icon-outline'),
   bmIconFilled: document.getElementById('bm-icon-filled'),
   bmCount: document.getElementById('bm-count'),
@@ -4261,6 +4262,90 @@ el.trCopy.addEventListener('click', () => {
   window.api.copyText(txt);
   showToast('Translation copied');
 });
+
+async function copyCurrentSlideScreenshot() {
+  const tab = getActiveTab();
+  if (!tab) {
+    showToast('Open a PDF first');
+    return;
+  }
+  const cur = getCurrentPageNum();
+  const wrapper = el.pagesContainer.querySelector(`.pdf-page-wrapper[data-page="${cur}"]`);
+  if (!wrapper) {
+    showToast('Could not locate current slide');
+    return;
+  }
+  const pdfCanvas = wrapper.querySelector('canvas.pdf-canvas');
+  const inkCanvas = wrapper.querySelector('canvas.ink-canvas');
+  if (!pdfCanvas || pdfCanvas.width === 0 || pdfCanvas.height === 0) {
+    showToast('Slide is still loading, try again in a moment');
+    return;
+  }
+
+  const out = document.createElement('canvas');
+  out.width = pdfCanvas.width;
+  out.height = pdfCanvas.height;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(pdfCanvas, 0, 0, out.width, out.height);
+
+  // Include any snipped images placed on a note page
+  const pagePlanItem = tab.pagePlan?.[cur - 1];
+  if (pagePlanItem?.images?.length) {
+    for (const imgData of pagePlanItem.images) {
+      if (!imgData?.dataUrl) continue;
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = reject;
+          i.src = imgData.dataUrl;
+        });
+        ctx.drawImage(
+          img,
+          (imgData.x || 0) * out.width,
+          (imgData.y || 0) * out.height,
+          (imgData.w || 0.5) * out.width,
+          (imgData.h || 0.3) * out.height
+        );
+      } catch {}
+    }
+  }
+
+  // Include all ink strokes & highlights
+  if (inkCanvas && inkCanvas.width > 0 && inkCanvas.height > 0) {
+    ctx.drawImage(inkCanvas, 0, 0, out.width, out.height);
+  }
+
+  // Include text notes (with Arabic RTL shaping!)
+  const pageKey = wrapper.dataset.pageKey;
+  const texts = pageKey ? tab.annotations[pageKey]?.texts || [] : [];
+  for (const t of texts) {
+    if (!t.text || !t.text.trim()) continue;
+    const fontSize = Math.max(12, (t.fontSizeNorm || 0.022) * out.width);
+    const lines = t.text.split('\n');
+    const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(t.text);
+    ctx.save();
+    ctx.font = `500 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+    ctx.fillStyle = t.color || '#111827';
+    ctx.textBaseline = 'top';
+    ctx.direction = isRtl ? 'rtl' : 'ltr';
+    ctx.textAlign = isRtl ? 'right' : 'left';
+    const baseX = (t.x || 0) * out.width;
+    const baseY = (t.y || 0) * out.height;
+    lines.forEach((ln, idx) => {
+      ctx.fillText(ln, baseX, baseY + idx * fontSize * 1.3);
+    });
+    ctx.restore();
+  }
+
+  const dataUrl = out.toDataURL('image/png');
+  await window.api.copyImageDataUrl(dataUrl);
+  showToast(`Slide ${cur} copied to clipboard!`);
+}
+
+el.btnCopySlide?.addEventListener('click', () => copyCurrentSlideScreenshot());
 
 // ===== Slide Bookmarks / Starred Pages =====
 function getTabBookmarkKey(tab) {
