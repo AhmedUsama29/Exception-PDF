@@ -210,6 +210,43 @@ jobs:
               }
           }
           JAVA
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          import os
+          from PIL import Image
+          src = Image.open("../src/assets/icon/icon.png").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          fg_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+          res_dir = "android/app/src/main/res"
+          for folder, sz in sizes.items():
+              d = os.path.join(res_dir, folder)
+              if os.path.isdir(d):
+                  resized = src.resize((sz, sz), Image.LANCZOS)
+                  resized.save(os.path.join(d, "ic_launcher.png"))
+                  resized.save(os.path.join(d, "ic_launcher_round.png"))
+          for folder, sz in fg_sizes.items():
+              d = os.path.join(res_dir, folder)
+              if os.path.isdir(d):
+                  bg = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+                  inner = int(sz * 0.72)
+                  resized = src.resize((inner, inner), Image.LANCZOS)
+                  off = (sz - inner) // 2
+                  bg.paste(resized, (off, off), resized)
+                  bg.save(os.path.join(d, "ic_launcher_foreground.png"))
+          print("Android launcher icons updated OK")
+          PY
           npx cap sync android
 
       - name: Build Debug APK

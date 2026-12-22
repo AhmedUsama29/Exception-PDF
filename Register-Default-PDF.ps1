@@ -1,5 +1,7 @@
 $appDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $electronExe = Join-Path $appDir "node_modules\electron\dist\electron.exe"
+$iconPath = Join-Path $appDir "src\assets\icon\icon.ico"
+$defaultIconVal = if (Test-Path $iconPath) { "`"$iconPath`",0" } else { "`"$electronExe`",0" }
 $progId = "ExceptionPDF.Document"
 $openCmd = "`"$electronExe`" `"$appDir`" `"%1`""
 
@@ -11,10 +13,11 @@ Set-ItemProperty -Path "HKCU:\Software\Classes\$progId" -Name "FriendlyTypeName"
 New-Item -Path "HKCU:\Software\Classes\$progId\Application" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\Application" -Name "ApplicationName" -Value "Exception PDF"
 Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\Application" -Name "ApplicationCompany" -Value "Exception PDF"
+Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\Application" -Name "ApplicationIcon" -Value $defaultIconVal
 Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\Application" -Name "ApplicationDescription" -Value "Lightweight PDF Reader & Notebook built for Wacom & studying"
 
 New-Item -Path "HKCU:\Software\Classes\$progId\DefaultIcon" -Force | Out-Null
-Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\DefaultIcon" -Name "(Default)" -Value "`"$electronExe`",0"
+Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\DefaultIcon" -Name "(Default)" -Value $defaultIconVal
 
 New-Item -Path "HKCU:\Software\Classes\$progId\shell\open\command" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Software\Classes\$progId\shell\open\command" -Name "(Default)" -Value $openCmd

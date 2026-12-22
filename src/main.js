@@ -102,6 +102,7 @@ function createWindow({ detachedTab = null, x = undefined, y = undefined } = {})
     minHeight: 500,
     frame: false,
     title: 'Exception PDF',
+    icon: path.join(__dirname, 'assets', 'icon', 'icon.ico'),
     backgroundColor: '#1f1f1f',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
