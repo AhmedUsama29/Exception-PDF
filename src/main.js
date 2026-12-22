@@ -334,27 +334,23 @@ ipcMain.handle('print-pdf', async (_event, payload) => {
     if (!filePath || !fs.existsSync(filePath)) {
       return { ok: false, error: 'Please save the document first before printing.' };
     }
-    // Open in a lightweight hidden Chromium PDF viewer window & show native Windows Print dialog
+    // Open a clean visible Chromium PDF Preview window (includes native Print button, page range, printer picker & Save as PDF!)
     const printWin = new BrowserWindow({
-      show: false,
-      width: 900,
-      height: 1100,
+      show: true,
+      width: 980,
+      height: 820,
+      autoHideMenuBar: true,
+      title: `Print Preview — ${path.basename(filePath)}`,
+      icon: path.join(__dirname, 'assets', 'icon', 'icon.ico'),
+      backgroundColor: '#2b2b2b',
       webPreferences: {
         sandbox: false
       }
     });
-    await printWin.loadURL(`file:///${path.resolve(filePath).replace(/\\/g, '/')}`);
-    await new Promise((r) => setTimeout(r, 450));
-    return await new Promise((resolve) => {
-      printWin.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
-        try { printWin.destroy(); } catch {}
-        if (!success && failureReason && failureReason !== 'cancelled' && failureReason !== 'canceled') {
-          resolve({ ok: false, error: failureReason });
-        } else {
-          resolve({ ok: true, canceled: !success });
-        }
-      });
-    });
+    const pdfUrl = `file:///${path.resolve(filePath).replace(/\\/g, '/')}`;
+    await printWin.loadURL(pdfUrl);
+    printWin.focus();
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
   }

@@ -117,6 +117,8 @@ const el = {
   btnRevealFile: document.getElementById('btn-reveal-file'),
   btnCopyPath: document.getElementById('btn-copy-path'),
   btnSave: document.getElementById('btn-save'),
+  btnMore: document.getElementById('btn-more'),
+  popoverMore: document.getElementById('popover-more'),
   btnSplit: document.getElementById('btn-split'),
   splitPane: document.getElementById('split-pane'),
   splitResizer: document.getElementById('split-resizer'),
@@ -482,6 +484,7 @@ function closePopovers() {
   el.popoverAudio.classList.add('hidden');
   el.popoverTranslate?.classList.add('hidden');
   el.popoverBookmarks?.classList.add('hidden');
+  el.popoverMore?.classList.add('hidden');
 }
 
 function positionPopover(popover, anchorBtn) {
@@ -2867,6 +2870,20 @@ async function printActivePdf() {
     showToast(`Print failed: ${res.error}`, 3000);
   }
 }
+
+el.btnMore?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const wasOpen = !el.popoverMore.classList.contains('hidden');
+  closePopovers();
+  if (wasOpen) return;
+  const r = el.btnMore.getBoundingClientRect();
+  el.popoverMore.style.top = `${r.bottom + 6}px`;
+  el.popoverMore.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+  el.popoverMore.classList.remove('hidden');
+});
+el.popoverMore?.querySelectorAll('.more-item').forEach((btn) => {
+  btn.addEventListener('click', () => el.popoverMore.classList.add('hidden'));
+});
 
 el.btnPrint?.addEventListener('click', () => printActivePdf());
 
