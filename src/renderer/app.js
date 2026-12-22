@@ -2888,15 +2888,36 @@ el.popoverMore?.querySelectorAll('.more-item').forEach((btn) => {
 el.btnPrint?.addEventListener('click', () => printActivePdf());
 
 // ===== Shortcuts System =====
+function getPhysicalKey(e) {
+  const code = e.code || '';
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (code === 'Space') return 'space';
+  if (code === 'Equal' || code === 'NumpadAdd') return '=';
+  if (code === 'Minus' || code === 'NumpadSubtract') return '-';
+  if (code === 'BracketLeft') return '[';
+  if (code === 'BracketRight') return ']';
+  if (code === 'Backslash') return '\\';
+  if (code === 'Semicolon') return ';';
+  if (code === 'Quote') return "'";
+  if (code === 'Comma') return ',';
+  if (code === 'Period') return '.';
+  if (code === 'Slash') return '/';
+  if (code === 'Backquote') return '`';
+  let key = (e.key || '').toLowerCase();
+  if (key === ' ') key = 'space';
+  if (key === '+') key = '=';
+  return key;
+}
+
 function normalizeKeyCombo(e) {
+  if (e.key === 'Control' || e.key === 'Alt' || e.key === 'Shift' || e.key === 'Meta') return null;
   const parts = [];
   if (e.ctrlKey || e.metaKey) parts.push('ctrl');
   if (e.altKey) parts.push('alt');
-  if (e.shiftKey && e.key.length > 1) parts.push('shift');
-  let key = e.key.toLowerCase();
-  if (key === 'control' || key === 'alt' || key === 'shift' || key === 'meta') return null;
-  if (key === ' ') key = 'space';
-  if (key === '+') key = '=';
+  if (e.shiftKey && (e.key || '').length > 1) parts.push('shift');
+  const key = getPhysicalKey(e);
+  if (!key) return null;
   parts.push(key);
   return parts.join('+');
 }
@@ -3059,22 +3080,23 @@ document.addEventListener('keydown', (e) => {
 
   if (typing && !combo.includes('ctrl+') && !combo.includes('alt+')) return;
 
-  // Built-in Ctrl+Shift+S for Save As
-  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 's') {
+  // Built-in Ctrl+Shift+S for Save As (works in Arabic & English keyboard layouts!)
+  const phys = getPhysicalKey(e);
+  if (e.ctrlKey && e.shiftKey && phys === 's') {
     e.preventDefault();
     saveActivePdf(true);
     return;
   }
 
   // Built-in Ctrl+P for Print
-  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && phys === 'p') {
     e.preventDefault();
     printActivePdf();
     return;
   }
 
   // Rock-solid Ctrl+V image paste via Electron native clipboard (works even when no input is focused!)
-  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && !typing) {
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && phys === 'v' && !typing) {
     e.preventDefault();
     (async () => {
       const img = await window.api.readClipboardImage();
