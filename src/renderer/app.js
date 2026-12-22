@@ -3970,7 +3970,9 @@ el.audioStopAll.onclick = () => {
 
 // Close popovers / context menu on outside click
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.tool-popover') && !e.target.closest('.tb-caret') && !e.target.closest('.audio-popover') && !e.target.closest('#btn-audio')) {
+  if (
+    !e.target.closest('.tool-popover, .tb-caret, .audio-popover, #btn-audio, #popover-reminder, #btn-reminder, #popover-timer, #btn-timer, #popover-translate, #btn-translate, #popover-bookmarks, #btn-bookmark, #popover-more, #btn-more')
+  ) {
     closePopovers();
   }
   if (!e.target.closest('.context-menu')) {
