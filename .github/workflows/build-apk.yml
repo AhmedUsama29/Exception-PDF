@@ -37,7 +37,6 @@ jobs:
           Copy-Item "ExceptionPDF.vbs" $stage
           Copy-Item "Set-As-Default-PDF.bat" $stage
           Copy-Item "Register-Default-PDF.ps1" $stage
-          Copy-Item "HOW_TO_RUN.txt" $stage
           Copy-Item "README.md" $stage
           Copy-Item "src" $stage -Recurse
           Copy-Item "node_modules" $stage -Recurse
