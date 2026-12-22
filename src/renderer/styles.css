@@ -625,6 +625,16 @@ html, body {
   height: 0;
 }
 
+#viewport.over-scrollbar {
+  cursor: default !important;
+}
+
+#viewport::-webkit-scrollbar,
+#viewport::-webkit-scrollbar-track,
+#viewport::-webkit-scrollbar-thumb {
+  cursor: default;
+}
+
 #viewport.mode-scroll {
   cursor: grab;
 }

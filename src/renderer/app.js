@@ -2531,6 +2531,21 @@ el.viewport.addEventListener('pointerdown', (e) => {
   el.viewport.setPointerCapture(e.pointerId);
 });
 
+// Switch back to normal arrow cursor when hovering over the vertical/horizontal scrollbar
+el.viewport.addEventListener('pointermove', (e) => {
+  const rect = el.viewport.getBoundingClientRect();
+  const hasV = el.viewport.scrollHeight > el.viewport.clientHeight;
+  const hasH = el.viewport.scrollWidth > el.viewport.clientWidth;
+  const overV = hasV && e.clientX >= rect.right - 16 && e.clientX <= rect.right;
+  const overH = hasH && e.clientY >= rect.bottom - 16 && e.clientY <= rect.bottom;
+  const over = overV || overH;
+  el.viewport.classList.toggle('over-scrollbar', over);
+  if (over && el.eraserCursor) el.eraserCursor.classList.add('hidden');
+}, { passive: true });
+el.viewport.addEventListener('pointerleave', () => {
+  el.viewport.classList.remove('over-scrollbar');
+});
+
 el.viewport.addEventListener('pointermove', (e) => {
   if (!scrollDrag || e.pointerId !== scrollDrag.pointerId) return;
   const dx = e.clientX - scrollDrag.startX;
