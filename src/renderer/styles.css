@@ -1888,6 +1888,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
+  cursor: pointer;
   pointer-events: auto;
   animation: rmFadeIn 0.22s ease;
 }

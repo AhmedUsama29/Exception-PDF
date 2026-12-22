@@ -4792,7 +4792,10 @@ function applyReminderSchedule() {
   }
 }
 
-el.reminderBannerClose?.addEventListener('click', () => el.reminderBanner.classList.add('hidden'));
+el.reminderBanner?.addEventListener('click', () => {
+  clearTimeout(reminderHideTimer);
+  el.reminderBanner.classList.add('hidden');
+});
 el.popoverReminder?.addEventListener('pointerdown', (e) => e.stopPropagation());
 el.btnReminder?.addEventListener('click', (e) => {
   e.stopPropagation();
