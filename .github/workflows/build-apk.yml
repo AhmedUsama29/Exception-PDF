@@ -24,6 +24,16 @@ jobs:
       - name: Install Windows dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Stamp package.json version from release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $pkg.version = $ver
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content "package.json" -Encoding UTF8
+          Write-Host "Stamped package.json version -> $ver"
+
       - name: Package portable ExceptionPDF.zip
         shell: pwsh
         run: |

@@ -328,6 +328,135 @@ ipcMain.handle('convert-word-to-pdf', async (_event, rawPath) => {
   }
 });
 
+const GITHUB_REPO = 'AhmedUsama29/Exception-PDF';
+
+function compareSemver(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+function getLocalAppVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    return String(pkg.version || '1.0.0');
+  } catch {
+    return app.getVersion() || '1.0.0';
+  }
+}
+
+ipcMain.on('open-external-url', (_event, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    shell.openExternal(url);
+  }
+});
+
+ipcMain.handle('check-for-updates', async () => {
+  const currentVersion = getLocalAppVersion();
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: {
+        'User-Agent': 'Exception-PDF-Updater',
+        Accept: 'application/vnd.github+json'
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    if (!res.ok) return { ok: false, currentVersion, error: `HTTP ${res.status}` };
+    const data = await res.json();
+    const latestTag = String(data?.tag_name || '').trim();
+    const latestVersion = latestTag.replace(/^v/i, '');
+    const hasUpdate = latestVersion ? compareSemver(latestVersion, currentVersion) > 0 : false;
+    return {
+      ok: true,
+      hasUpdate,
+      currentVersion,
+      latestVersion,
+      tag: latestTag,
+      releaseUrl: data?.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`,
+      zipballUrl: data?.zipball_url || ''
+    };
+  } catch (err) {
+    return { ok: false, currentVersion, error: err?.message || 'Offline' };
+  }
+});
+
+ipcMain.handle('apply-update', async (_event, zipballUrl) => {
+  if (!zipballUrl || typeof zipballUrl !== 'string') {
+    return { ok: false, error: 'Missing update package URL' };
+  }
+  const appRoot = path.resolve(__dirname, '..');
+  const tmpDir = fs.mkdtempSync(path.join(app.getPath('temp'), 'expdf-upd-'));
+  const zipPath = path.join(tmpDir, 'update.zip');
+  const extractDir = path.join(tmpDir, 'extracted');
+
+  try {
+    const res = await fetch(zipballUrl, {
+      headers: { 'User-Agent': 'Exception-PDF-Updater' }
+    });
+    if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`);
+    const arrBuf = await res.arrayBuffer();
+    fs.writeFileSync(zipPath, Buffer.from(arrBuf));
+
+    const { execFile } = require('child_process');
+    await new Promise((resolve, reject) => {
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${extractDir}' -Force`],
+        { timeout: 90000, windowsHide: true },
+        (err, _out, stderr) => {
+          if (err) return reject(new Error(stderr || err.message || 'Extract failed'));
+          resolve();
+        }
+      );
+    });
+
+    const entries = fs.readdirSync(extractDir).filter((n) => fs.statSync(path.join(extractDir, n)).isDirectory());
+    const srcRoot = entries.length > 0 ? path.join(extractDir, entries[0]) : extractDir;
+
+    // Copy updated source & launcher files (never touches node_modules or user's AppData/config!)
+    const copyRecursive = (from, to) => {
+      const stat = fs.statSync(from);
+      if (stat.isDirectory()) {
+        fs.mkdirSync(to, { recursive: true });
+        for (const item of fs.readdirSync(from)) {
+          copyRecursive(path.join(from, item), path.join(to, item));
+        }
+      } else {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(from, to);
+      }
+    };
+
+    const targets = ['src', 'package.json', 'ExceptionPDF.vbs', 'Register-Default-PDF.ps1', 'Set-As-Default-PDF.bat', 'README.md'];
+    for (const rel of targets) {
+      const from = path.join(srcRoot, rel);
+      const to = path.join(appRoot, rel);
+      if (fs.existsSync(from)) copyRecursive(from, to);
+    }
+
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+
+    setTimeout(() => {
+      app.relaunch();
+      app.exit(0);
+    }, 450);
+
+    return { ok: true };
+  } catch (err) {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+
 ipcMain.handle('print-pdf', async (_event, payload) => {
   try {
     const filePath = payload?.filePath;

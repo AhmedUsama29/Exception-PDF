@@ -1050,3 +1050,36 @@ el.viewport.addEventListener('scroll', () => {
 
 applyThemeAndTool();
 checkIncomingAndroidPdf();
+
+// Lightweight silent update check on Android (opens latest APK download on tap)
+(async function checkMobileUpdate() {
+  const CURRENT_VER = '1.0.9';
+  const cmp = (a, b) => {
+    const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+      if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+    }
+    return 0;
+  };
+  try {
+    const res = await fetch('https://api.github.com/repos/AhmedUsama29/Exception-PDF/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const latest = String(data?.tag_name || '').replace(/^v/i, '');
+    if (!latest || cmp(latest, CURRENT_VER) <= 0) return;
+    const apkAsset = Array.isArray(data?.assets)
+      ? data.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.apk'))
+      : null;
+    const targetUrl = apkAsset?.browser_download_url || data?.html_url;
+    if (!targetUrl) return;
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:80;background:#2563eb;color:#fff;padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,0.4);';
+    bar.innerHTML = `<span>Update v${latest} available</span><a href="${targetUrl}" target="_blank" style="background:#fff;color:#1d4ed8;padding:4px 10px;border-radius:999px;text-decoration:none;font-size:12px;">Download</a><span style="cursor:pointer;padding:0 2px;font-size:15px;">×</span>`;
+    bar.lastElementChild.onclick = () => bar.remove();
+    document.body.appendChild(bar);
+  } catch {}
+})();

@@ -138,6 +138,11 @@ const el = {
   reminderBanner: document.getElementById('reminder-banner'),
   reminderBannerText: document.getElementById('reminder-banner-text'),
   reminderBannerClose: document.getElementById('reminder-banner-close'),
+  btnCheckUpdate: document.getElementById('btn-check-update'),
+  updateBanner: document.getElementById('update-banner'),
+  updateBannerText: document.getElementById('update-banner-text'),
+  updateNowBtn: document.getElementById('update-now-btn'),
+  updateDismissBtn: document.getElementById('update-dismiss-btn'),
   btnMore: document.getElementById('btn-more'),
   popoverMore: document.getElementById('popover-more'),
   btnSplit: document.getElementById('btn-split'),
@@ -4730,6 +4735,49 @@ el.rmSaveBtn?.addEventListener('click', () => {
   showToast(state.reminder.enabled ? `Reminder set: every ${state.reminder.intervalMin} min` : 'Reminder turned off');
 });
 
+// ===== Lightweight In-App One-Click Updater (GitHub Releases, zero extra deps) =====
+let pendingUpdateInfo = null;
+
+async function checkForAppUpdates({ manual = false } = {}) {
+  if (IS_SPLIT_MODE) return;
+  if (manual) showToast('Checking for updates…', 1500);
+  const info = await window.api.checkForUpdates();
+  if (!info?.ok) {
+    if (manual) showToast('Could not check for updates (offline?)', 2400);
+    return;
+  }
+  if (info.hasUpdate) {
+    pendingUpdateInfo = info;
+    el.updateBannerText.textContent = `New update available: v${info.latestVersion}`;
+    el.updateNowBtn.disabled = false;
+    el.updateNowBtn.textContent = 'Update Now';
+    el.updateBanner.classList.remove('hidden');
+  } else if (manual) {
+    showToast(`You're up to date (v${info.currentVersion})`, 2200);
+  }
+}
+
+el.btnCheckUpdate?.addEventListener('click', () => checkForAppUpdates({ manual: true }));
+el.updateDismissBtn?.addEventListener('click', () => el.updateBanner?.classList.add('hidden'));
+el.updateNowBtn?.addEventListener('click', async () => {
+  if (!pendingUpdateInfo?.zipballUrl) {
+    if (pendingUpdateInfo?.releaseUrl) window.api.openExternalUrl(pendingUpdateInfo.releaseUrl);
+    return;
+  }
+  el.updateNowBtn.disabled = true;
+  el.updateNowBtn.textContent = 'Updating…';
+  el.updateBannerText.textContent = `Downloading v${pendingUpdateInfo.latestVersion}…`;
+  const res = await window.api.applyUpdate(pendingUpdateInfo.zipballUrl);
+  if (!res?.ok) {
+    el.updateNowBtn.disabled = false;
+    el.updateNowBtn.textContent = 'Open GitHub';
+    el.updateBannerText.textContent = `Auto-update failed: ${res?.error || 'error'}`;
+    pendingUpdateInfo.zipballUrl = '';
+  } else {
+    el.updateBannerText.textContent = 'Updated! Restarting…';
+  }
+});
+
 // ===== Close Warning Modal (Save / Keep in Session / Discard) =====
 let pendingCloseTabId = null;
 
@@ -4880,6 +4928,7 @@ async function init() {
   renderPalettes();
   applyReminderSchedule();
   setTool('scroll', { silent: true });
+  setTimeout(() => checkForAppUpdates({ manual: false }), 2500);
 
   if (IS_SPLIT_MODE) {
     // Embedded split-screen pane: listen for commands from the main window instead of restoring all tabs!
