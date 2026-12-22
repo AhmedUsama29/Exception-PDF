@@ -926,8 +926,44 @@ function showCtxAt(x, y) {
   el.ctxMenu.style.top = `${Math.max(8, Math.min(maxY, y))}px`;
 }
 
+function duplicateTab(tab) {
+  if (!tab) return;
+  if (tab.id === state.activeTabId) {
+    tab.scrollTop = el.viewport.scrollTop;
+    tab.scrollLeft = el.viewport.scrollLeft;
+  }
+  const clone = {
+    id: uid(),
+    path: tab.path,
+    sourcePath: tab.sourcePath || null,
+    suggestedSavePath: tab.suggestedSavePath || null,
+    name: tab.name,
+    isNotebook: !!tab.isNotebook,
+    pdfDoc: tab.pdfDoc,
+    pdfPageCache: tab.pdfPageCache || null,
+    numPages: tab.numPages,
+    pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
+    zoom: tab.zoom,
+    scrollTop: tab.scrollTop || 0,
+    scrollLeft: tab.scrollLeft || 0,
+    groupId: tab.groupId || null,
+    annotations: cloneAnnotations(tab.annotations),
+    dirty: !!tab.dirty,
+    undoStack: [],
+    redoStack: []
+  };
+  const idx = state.tabs.findIndex((t) => t.id === tab.id);
+  state.tabs.splice(idx >= 0 ? idx + 1 : state.tabs.length, 0, clone);
+  state.activeTabId = clone.id;
+  renderTabs();
+  renderActiveTab();
+  saveConfig();
+  showToast('Tab duplicated');
+}
+
 function openTabContextMenu(x, y, tab) {
   el.ctxMenu.innerHTML = '';
+  addCtxItem('Duplicate tab', () => duplicateTab(tab));
   addCtxItem('Add tab to new group…', () => openGroupModal({ mode: 'create', tabId: tab.id }));
 
   if (state.groups.length > 0) {
