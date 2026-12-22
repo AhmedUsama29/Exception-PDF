@@ -295,6 +295,7 @@ const el = {
 
 let toastTimer = null;
 let renderGeneration = 0;
+let isRenderingTab = false;
 let pcPageObserver = null;
 const pcActiveRenderTasks = new Map();
 const MAX_PC_CANVAS_PIXELS = 8_000_000;
@@ -1301,6 +1302,7 @@ function saveCurrentScroll() {
 
 async function switchTab(tabId) {
   if (state.activeTabId === tabId) return;
+  stopMomentum();
   saveCurrentScroll();
   state.activeTabId = tabId;
   renderTabs();
@@ -1347,6 +1349,9 @@ function closeTab(tabId) {
 async function renderActiveTab({ anchor = null } = {}) {
   const tab = getActiveTab();
   const gen = ++renderGeneration;
+  isRenderingTab = true;
+  const restoreScrollTop = tab ? (tab.scrollTop || 0) : 0;
+  const restoreScrollLeft = tab ? (tab.scrollLeft || 0) : 0;
 
   if (!tab) {
     cancelPcRenderTasks();
@@ -1357,6 +1362,7 @@ async function renderActiveTab({ anchor = null } = {}) {
     el.pageCount.textContent = '0';
     el.zoomInput.value = '100%';
     el.fzVal.textContent = '100%';
+    isRenderingTab = false;
     return;
   }
 
@@ -1557,9 +1563,12 @@ async function renderActiveTab({ anchor = null } = {}) {
   if (anchor && restoreViewportAnchor(anchor)) {
     // anchored precisely
   } else {
-    el.viewport.scrollTop = tab.scrollTop || 0;
-    el.viewport.scrollLeft = tab.scrollLeft || 0;
+    el.viewport.scrollTop = restoreScrollTop;
+    el.viewport.scrollLeft = restoreScrollLeft;
   }
+  tab.scrollTop = el.viewport.scrollTop;
+  tab.scrollLeft = el.viewport.scrollLeft;
+  if (gen === renderGeneration) isRenderingTab = false;
   updateCurrentPageIndicator();
 
   // Lazy-render visible PDF pages + buffer via IntersectionObserver (5x-10x faster on big PDFs & zoom!)
@@ -4099,10 +4108,11 @@ document.addEventListener('selectionchange', () => {
 let viewportScrollRaf = null;
 el.viewport.addEventListener('scroll', () => {
   hideSelectionBar();
+  if (isRenderingTab) return;
   if (!viewportScrollRaf) {
     viewportScrollRaf = requestAnimationFrame(() => {
       viewportScrollRaf = null;
-      updateCurrentPageIndicator();
+      if (!isRenderingTab) updateCurrentPageIndicator();
     });
   }
   const active = getActiveTab();
@@ -4111,8 +4121,10 @@ el.viewport.addEventListener('scroll', () => {
   active.scrollLeft = el.viewport.scrollLeft;
   clearTimeout(scrollSaveTimer);
   scrollSaveTimer = setTimeout(() => {
-    rememberReadingPosition(active);
-    saveConfig();
+    if (!isRenderingTab) {
+      rememberReadingPosition(active);
+      saveConfig();
+    }
   }, 550);
 }, { passive: true });
 el.selectionActionBar.addEventListener('pointerdown', (e) => e.stopPropagation());
