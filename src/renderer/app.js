@@ -86,6 +86,7 @@ const state = {
   groups: [], // { id, name, color, collapsed }
   readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
   bookmarks: {}, // { [lowercasePath]: [{ pageNum, pageKey, label, createdAt }] }
+  reminder: { enabled: false, intervalMin: 10, message: 'اذكر الله' },
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -117,6 +118,26 @@ const el = {
   btnRevealFile: document.getElementById('btn-reveal-file'),
   btnCopyPath: document.getElementById('btn-copy-path'),
   btnSave: document.getElementById('btn-save'),
+  btnTimer: document.getElementById('btn-timer'),
+  timerBadge: document.getElementById('timer-badge'),
+  popoverTimer: document.getElementById('popover-timer'),
+  tmClose: document.getElementById('tm-close'),
+  tmDisplay: document.getElementById('tm-display'),
+  tmCustomMin: document.getElementById('tm-custom-min'),
+  tmSetBtn: document.getElementById('tm-set-btn'),
+  tmToggleBtn: document.getElementById('tm-toggle-btn'),
+  tmResetBtn: document.getElementById('tm-reset-btn'),
+  btnReminder: document.getElementById('btn-reminder'),
+  popoverReminder: document.getElementById('popover-reminder'),
+  rmClose: document.getElementById('rm-close'),
+  rmEnabled: document.getElementById('rm-enabled'),
+  rmInterval: document.getElementById('rm-interval'),
+  rmMessage: document.getElementById('rm-message'),
+  rmSaveBtn: document.getElementById('rm-save-btn'),
+  rmTestBtn: document.getElementById('rm-test-btn'),
+  reminderBanner: document.getElementById('reminder-banner'),
+  reminderBannerText: document.getElementById('reminder-banner-text'),
+  reminderBannerClose: document.getElementById('reminder-banner-close'),
   btnMore: document.getElementById('btn-more'),
   popoverMore: document.getElementById('popover-more'),
   btnSplit: document.getElementById('btn-split'),
@@ -393,6 +414,7 @@ async function saveConfig() {
     groups: state.groups,
     readingPositions: state.readingPositions,
     bookmarks: state.bookmarks,
+    reminder: state.reminder,
     openTabs: state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom })),
     activePath: active?.path || null
   };
@@ -489,6 +511,8 @@ function closePopovers() {
   el.popoverTranslate?.classList.add('hidden');
   el.popoverBookmarks?.classList.add('hidden');
   el.popoverMore?.classList.add('hidden');
+  el.popoverTimer?.classList.add('hidden');
+  el.popoverReminder?.classList.add('hidden');
 }
 
 function positionPopover(popover, anchorBtn) {
@@ -4544,6 +4568,166 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
   el.splitResizer?.addEventListener('pointercancel', stopResize);
 }
 
+// ===== Study / Pomodoro Timer (0 KB Web Audio chime) =====
+let timerDurationSec = 25 * 60;
+let timerRemainingSec = 25 * 60;
+let timerIntervalId = null;
+
+function formatTimer(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function playSoftChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.11, ctx.currentTime + i * 0.16 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.16 + 0.65);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.16);
+      osc.stop(ctx.currentTime + i * 0.16 + 0.7);
+    });
+  } catch {}
+}
+
+function updateTimerUI() {
+  const txt = formatTimer(timerRemainingSec);
+  if (el.tmDisplay) el.tmDisplay.textContent = txt;
+  if (el.timerBadge) {
+    el.timerBadge.textContent = txt;
+    el.timerBadge.classList.toggle('hidden', !timerIntervalId && timerRemainingSec === timerDurationSec);
+  }
+  if (el.btnTimer) el.btnTimer.classList.toggle('is-running', !!timerIntervalId);
+  if (el.tmToggleBtn) el.tmToggleBtn.textContent = timerIntervalId ? 'Pause' : 'Start';
+}
+
+function stopTimer() {
+  if (timerIntervalId) {
+    clearInterval(timerIntervalId);
+    timerIntervalId = null;
+  }
+  updateTimerUI();
+}
+
+function setTimerMinutes(min) {
+  const safe = Math.max(1, Math.min(240, Math.round(min) || 25));
+  stopTimer();
+  timerDurationSec = safe * 60;
+  timerRemainingSec = timerDurationSec;
+  if (el.tmCustomMin) el.tmCustomMin.value = String(safe);
+  el.popoverTimer?.querySelectorAll('.tm-preset').forEach((b) => {
+    b.classList.toggle('active', parseInt(b.dataset.min, 10) === safe);
+  });
+  updateTimerUI();
+}
+
+el.popoverTimer?.addEventListener('pointerdown', (e) => e.stopPropagation());
+el.btnTimer?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const wasOpen = !el.popoverTimer.classList.contains('hidden');
+  closePopovers();
+  if (wasOpen) return;
+  const r = el.btnTimer.getBoundingClientRect();
+  el.popoverTimer.style.top = `${r.bottom + 8}px`;
+  el.popoverTimer.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+  updateTimerUI();
+  el.popoverTimer.classList.remove('hidden');
+});
+el.tmClose?.addEventListener('click', () => el.popoverTimer.classList.add('hidden'));
+el.popoverTimer?.querySelectorAll('.tm-preset').forEach((b) => {
+  b.addEventListener('click', () => setTimerMinutes(parseInt(b.dataset.min, 10)));
+});
+el.tmSetBtn?.addEventListener('click', () => setTimerMinutes(parseInt(el.tmCustomMin.value, 10)));
+el.tmCustomMin?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') setTimerMinutes(parseInt(el.tmCustomMin.value, 10));
+});
+el.tmResetBtn?.addEventListener('click', () => {
+  stopTimer();
+  timerRemainingSec = timerDurationSec;
+  updateTimerUI();
+});
+el.tmToggleBtn?.addEventListener('click', () => {
+  if (timerIntervalId) {
+    stopTimer();
+    return;
+  }
+  if (timerRemainingSec <= 0) timerRemainingSec = timerDurationSec;
+  timerIntervalId = setInterval(() => {
+    timerRemainingSec -= 1;
+    if (timerRemainingSec <= 0) {
+      timerRemainingSec = 0;
+      stopTimer();
+      playSoftChime();
+      showToast("⏰ Time's up!", 4500);
+      return;
+    }
+    updateTimerUI();
+  }, 1000);
+  updateTimerUI();
+});
+
+// ===== Customizable Periodic Reminder (e.g. اذكر الله) =====
+let reminderIntervalId = null;
+let reminderHideTimer = null;
+
+function showReminderBanner(msg) {
+  if (!el.reminderBanner) return;
+  el.reminderBannerText.textContent = msg || state.reminder.message || 'اذكر الله';
+  el.reminderBanner.classList.remove('hidden');
+  clearTimeout(reminderHideTimer);
+  reminderHideTimer = setTimeout(() => el.reminderBanner.classList.add('hidden'), 7000);
+}
+
+function applyReminderSchedule() {
+  if (reminderIntervalId) {
+    clearInterval(reminderIntervalId);
+    reminderIntervalId = null;
+  }
+  if (state.reminder?.enabled) {
+    const ms = Math.max(1, state.reminder.intervalMin || 10) * 60 * 1000;
+    reminderIntervalId = setInterval(() => showReminderBanner(state.reminder.message), ms);
+  }
+}
+
+el.reminderBannerClose?.addEventListener('click', () => el.reminderBanner.classList.add('hidden'));
+el.popoverReminder?.addEventListener('pointerdown', (e) => e.stopPropagation());
+el.btnReminder?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closePopovers();
+  el.rmEnabled.checked = !!state.reminder.enabled;
+  el.rmInterval.value = String(state.reminder.intervalMin || 10);
+  el.rmMessage.value = state.reminder.message || 'اذكر الله';
+  el.popoverReminder.style.top = '82px';
+  el.popoverReminder.style.right = '12px';
+  el.popoverReminder.classList.remove('hidden');
+});
+el.rmClose?.addEventListener('click', () => el.popoverReminder.classList.add('hidden'));
+el.rmTestBtn?.addEventListener('click', () => {
+  showReminderBanner(el.rmMessage.value.trim() || 'اذكر الله');
+});
+el.rmSaveBtn?.addEventListener('click', () => {
+  state.reminder = {
+    enabled: !!el.rmEnabled.checked,
+    intervalMin: Math.max(1, parseInt(el.rmInterval.value, 10) || 10),
+    message: el.rmMessage.value.trim() || 'اذكر الله'
+  };
+  applyReminderSchedule();
+  saveConfig();
+  el.popoverReminder.classList.add('hidden');
+  showToast(state.reminder.enabled ? `Reminder set: every ${state.reminder.intervalMin} min` : 'Reminder turned off');
+});
+
 // ===== Close Warning Modal (Save / Keep in Session / Discard) =====
 let pendingCloseTabId = null;
 
@@ -4681,10 +4865,18 @@ async function init() {
     if (cfg.bookmarks && typeof cfg.bookmarks === 'object') {
       state.bookmarks = { ...cfg.bookmarks };
     }
+    if (cfg.reminder && typeof cfg.reminder === 'object') {
+      state.reminder = {
+        enabled: !!cfg.reminder.enabled,
+        intervalMin: Math.max(1, parseInt(cfg.reminder.intervalMin, 10) || 10),
+        message: String(cfg.reminder.message || 'اذكر الله')
+      };
+    }
   }
 
   applyTheme();
   renderPalettes();
+  applyReminderSchedule();
   setTool('scroll', { silent: true });
 
   if (IS_SPLIT_MODE) {
