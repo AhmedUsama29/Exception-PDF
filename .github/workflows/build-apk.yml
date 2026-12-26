@@ -87,6 +87,7 @@ jobs:
           mkdir -p www/vendor
           cp node_modules/pdfjs-dist/build/pdf.mjs www/vendor/pdf.mjs
           cp node_modules/pdfjs-dist/build/pdf.worker.mjs www/vendor/pdf.worker.mjs
+          cp node_modules/pdf-lib/dist/pdf-lib.min.js www/vendor/pdf-lib.min.js
 
       - name: Generate Android project (Capacitor)
         working-directory: mobile
@@ -134,9 +135,12 @@ jobs:
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
+          import androidx.core.content.FileProvider;
           import com.getcapacitor.BridgeActivity;
           import org.json.JSONObject;
           import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
           import java.io.InputStream;
 
           public class MainActivity extends BridgeActivity {
@@ -209,12 +213,46 @@ jobs:
                   return last != null ? last : "Document.pdf";
               }
 
-              public static class PdfBridge {
+              public class PdfBridge {
                   @JavascriptInterface
                   public String consumePendingPdf() {
                       String val = pendingPdfJson;
                       pendingPdfJson = null;
                       return val;
+                  }
+
+                  @JavascriptInterface
+                  public boolean sharePdf(String fileName, String base64) {
+                      try {
+                          byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                          File sharedDir = new File(getCacheDir(), "shared");
+                          if (!sharedDir.exists()) sharedDir.mkdirs();
+                          String safeName = (fileName != null && !fileName.trim().isEmpty())
+                              ? fileName.replaceAll("[^a-zA-Z0-9._\\- ]", "_")
+                              : "ExceptionPDF.pdf";
+                          if (!safeName.toLowerCase().endsWith(".pdf")) safeName += ".pdf";
+                          File outFile = new File(sharedDir, safeName);
+                          try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                              fos.write(bytes);
+                          }
+                          Uri contentUri = FileProvider.getUriForFile(
+                              MainActivity.this,
+                              getPackageName() + ".fileprovider",
+                              outFile
+                          );
+                          Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                          shareIntent.setType("application/pdf");
+                          shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                          shareIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+                          shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          runOnUiThread(() ->
+                              startActivity(Intent.createChooser(shareIntent, "Send a copy"))
+                          );
+                          return true;
+                      } catch (Exception e) {
+                          e.printStackTrace();
+                          return false;
+                      }
                   }
               }
           }

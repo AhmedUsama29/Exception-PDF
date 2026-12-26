@@ -721,7 +721,8 @@ async function openPdfBytes(bytes, name, size) {
     const existing = state.tabs.find((t) => t.docKey === docKey);
     if (existing) { switchTab(existing.id); return; }
 
-    const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+    const origCopy = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes).slice();
+    const doc = await pdfjsLib.getDocument({ data: origCopy.slice() }).promise;
     const embedded = await extractEmbeddedMeta(doc);
 
     if (embedded?.bookmarks && Array.isArray(embedded.bookmarks) && embedded.bookmarks.length > 0) {
@@ -738,6 +739,7 @@ async function openPdfBytes(bytes, name, size) {
       id: uid(),
       docKey,
       name: name || 'Document.pdf',
+      origBytes: origCopy,
       pdfDoc: doc,
       numPages: doc.numPages,
       pageDims: null,
@@ -1093,6 +1095,163 @@ el.viewport.addEventListener('scroll', () => {
     updatePageIndicator();
   });
 }, { passive: true });
+
+// ===== Send a Copy (Export edited PDF with standard ISO /Ink & /FreeText annotations & Share!) =====
+function hexToRgbArr(hex) {
+  const c = String(hex || '#111827').replace('#', '');
+  const full = c.length === 3 ? c.split('').map((x) => x + x).join('') : c.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16) || 0;
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function normToPdfPtMobile(nx, ny, page) {
+  const { width, height } = page.getSize();
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+  if (rot === 90) return { x: ny * width, y: nx * height };
+  if (rot === 180) return { x: (1 - nx) * width, y: ny * height };
+  if (rot === 270) return { x: (1 - ny) * width, y: (1 - nx) * height };
+  return { x: nx * width, y: (1 - ny) * height };
+}
+
+function uint8ToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function exportEditedPdfBytes(tab) {
+  if (!tab?.origBytes) return null;
+  const PL = window.PDFLib;
+  if (!PL?.PDFDocument) return tab.origBytes;
+
+  const { PDFDocument, PDFName, PDFArray, PDFString, PDFHexString } = PL;
+  const doc = await PDFDocument.load(tab.origBytes, { ignoreEncryption: true });
+  const pages = doc.getPages();
+
+  for (let i = 0; i < pages.length; i++) {
+    const pageNum = i + 1;
+    const ann = tab.annotations?.[pageNum] || tab.annotations?.[String(pageNum)];
+    if (!ann) continue;
+    const strokes = Array.isArray(ann.strokes) ? ann.strokes : [];
+    const texts = Array.isArray(ann.texts) ? ann.texts : [];
+    if (!strokes.length && !texts.length) continue;
+
+    const page = pages[i];
+    const { width: pageW } = page.getSize();
+    let annotsArr = page.node.lookup(PDFName.of('Annots'));
+    if (!(annotsArr instanceof PDFArray)) {
+      annotsArr = doc.context.obj([]);
+      page.node.set(PDFName.of('Annots'), annotsArr);
+    }
+
+    for (const s of strokes) {
+      if (!Array.isArray(s.points) || !s.points.length) continue;
+      const isHl = s.tool === 'hl' || s.tool === 'highlighter';
+      const opacity = isHl ? 0.35 : 1;
+      const thickness = Math.max(1, (s.widthNorm || (isHl ? 0.025 : 0.004)) * pageW);
+      const rgbArr = hexToRgbArr(s.color || (isHl ? '#facc15' : '#2563eb'));
+      const pts = s.points.map((pt) => normToPdfPtMobile(pt.x, pt.y, page));
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const flat = [];
+      for (const p of pts) {
+        flat.push(Number(p.x.toFixed(2)), Number(p.y.toFixed(2)));
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const pad = Math.max(2, thickness / 2 + 1);
+      const rect = [minX - pad, minY - pad, maxX + pad, maxY + pad].map((n) => Number(n.toFixed(2)));
+      const gsRef = doc.context.register(doc.context.obj({ Type: PDFName.of('ExtGState'), CA: opacity, ca: opacity }));
+      const ops = [
+        'q', '/GS0 gs',
+        `${rgbArr[0].toFixed(3)} ${rgbArr[1].toFixed(3)} ${rgbArr[2].toFixed(3)} RG`,
+        `${thickness.toFixed(2)} w`, '1 J', '1 j',
+        `${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} m`
+      ];
+      if (pts.length === 1) ops.push(`${(pts[0].x + 0.01).toFixed(2)} ${pts[0].y.toFixed(2)} l`);
+      else for (let j = 1; j < pts.length; j++) ops.push(`${pts[j].x.toFixed(2)} ${pts[j].y.toFixed(2)} l`);
+      ops.push('S', 'Q');
+      const apRef = doc.context.register(doc.context.flateStream(ops.join('\n'), {
+        Type: PDFName.of('XObject'),
+        Subtype: PDFName.of('Form'),
+        FormType: 1,
+        BBox: doc.context.obj(rect),
+        Resources: doc.context.obj({ ExtGState: doc.context.obj({ GS0: gsRef }) })
+      }));
+      const annotRef = doc.context.register(doc.context.obj({
+        Type: PDFName.of('Annot'),
+        Subtype: PDFName.of('Ink'),
+        Rect: doc.context.obj(rect),
+        InkList: doc.context.obj([doc.context.obj(flat)]),
+        C: doc.context.obj(rgbArr.map((v) => Number(v.toFixed(3)))),
+        CA: opacity,
+        BS: doc.context.obj({ Type: PDFName.of('Border'), W: Number(thickness.toFixed(2)), S: PDFName.of('S') }),
+        F: 4,
+        T: PDFString.of('Exception PDF'),
+        AP: doc.context.obj({ N: apRef })
+      }));
+      annotsArr.push(annotRef);
+    }
+
+    for (const t of texts) {
+      if (!t.text || !t.text.trim()) continue;
+      const fontSize = Math.max(8, (t.fontSizeNorm || 0.022) * pageW);
+      const rgbArr = hexToRgbArr(t.color || '#111827');
+      const pt = normToPdfPtMobile(t.x || 0.1, t.y || 0.1, page);
+      const rect = [pt.x, Math.max(0, pt.y - fontSize * 1.6), pt.x + Math.max(60, t.text.length * fontSize * 0.6), pt.y].map((n) => Number(n.toFixed(2)));
+      const annotRef = doc.context.register(doc.context.obj({
+        Type: PDFName.of('Annot'),
+        Subtype: PDFName.of('FreeText'),
+        Rect: doc.context.obj(rect),
+        Contents: PDFHexString.fromText(t.text),
+        DA: PDFString.of(`${rgbArr[0].toFixed(3)} ${rgbArr[1].toFixed(3)} ${rgbArr[2].toFixed(3)} rg /Helv ${fontSize.toFixed(1)} Tf`),
+        F: 4,
+        T: PDFString.of('Exception PDF')
+      }));
+      annotsArr.push(annotRef);
+    }
+  }
+  return await doc.save();
+}
+
+async function shareCurrentCopy() {
+  const tab = getTab();
+  if (!tab) {
+    toast('Open a PDF first');
+    return;
+  }
+  try {
+    toast('Preparing copy...');
+    const outBytes = await exportEditedPdfBytes(tab);
+    const outName = tab.name || 'ExceptionPDF.pdf';
+    if (window.AndroidPdfBridge?.sharePdf) {
+      const b64 = uint8ToBase64(outBytes);
+      const ok = window.AndroidPdfBridge.sharePdf(outName, b64);
+      if (!ok) toast('Could not open share sheet');
+      return;
+    }
+    const blob = new Blob([outBytes], { type: 'application/pdf' });
+    const file = new File([blob], outName, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: outName });
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = outName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+  } catch (err) {
+    toast(`Share failed: ${err.message || err}`, 2600);
+  }
+}
+
+document.getElementById('btn-share')?.addEventListener('click', shareCurrentCopy);
 
 applyThemeAndTool();
 checkIncomingAndroidPdf();
