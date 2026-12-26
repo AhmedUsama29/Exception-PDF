@@ -5,7 +5,7 @@
 <h1 align="center">Exception PDF</h1>
 
 <p align="center">
-  A lightweight, Microsoft Edge-inspired <strong>PDF Reader &amp; Study Notebook</strong> for <strong>Windows</strong> and <strong>Android</strong> — built for Wacom / stylus pen workflows, smooth reading, and effortless studying.
+  A fast, lightweight, Edge-inspired <strong>PDF Reader &amp; Study Notebook</strong> for <strong>Windows</strong> and <strong>Android</strong> — built for Wacom / stylus pen workflows, standard cross-app PDF annotations, smooth full-screen reading, and effortless studying.
 </p>
 
 ---
@@ -21,52 +21,56 @@ Go to **[Releases](https://github.com/AhmedUsama29/Exception-PDF/releases)** to 
    - Set **Exception PDF** as your default `.pdf` viewer in **Windows Settings → Apps → Default apps → `.pdf`**.
    - Register the custom **Exception PDF** icon &amp; display name in File Explorer.
    - Add **Exception PDF** to **Open With** for Word files (`.docx` / `.doc`).
+4. **One-Click In-App Updates**: New versions show an **`Update Now`** banner inside the app (or check anytime via **`⋮` → Check for Updates**).
 
 ### Android (`ExceptionPDF-Android.apk`)
 1. Download **`ExceptionPDF-Android.apk`** and install it on your phone.
 2. Open PDFs from inside the app or directly via **Open With / Share → Exception PDF** from File Manager, WhatsApp, or Telegram.
-3. Works **100% offline** with bundled `pdf.js`.
+3. Works **100% offline** with bundled `pdf.js` and `pdf-lib`.
 
 ---
 
 ## Key Features
 
 ### Windows Desktop
-- **Edge-like Minimal UI**: Clean tabs, a decluttered top-right toolbar (Translate, Audio, Print, Save, and **`⋮` More** menu for *Save As*, *Split Screen*, *Shortcuts*, *Dark Page*, and *Theme*), clickable path bar, and **Dark / Light Mode**.
-- **Tab Reordering, Grouping &amp; Management**:
-  - Drag a tab to the **left/right edge** of another tab to **reorder** cleanly.
-  - Drag a tab onto the **middle** of another tab to create or join a colored **Tab Group** (Edge-style).
-  - Right-click any tab for **Duplicate tab**, **Open in Split Screen**, group actions, and more.
-  - Drag a tab **downward** to detach it into its own standalone window.
-  - Select multiple PDFs in File Explorer and press `Enter` — all open together in natural order as tabs.
+- **Edge-Inspired Minimal UI &amp; Vertical Tabs**:
+  - Toggle between **Horizontal** and **Vertical Tabs** (resizable `160–400px` sidebar with slim titlebar, tab groups, and vertical drag-and-drop) from the top-left tab strip button or **`⋮` → Vertical Tabs**.
+  - **Blank New Tab Page**: clicking **`+`** opens a clean `New Tab` with an empty auto-focused address bar and one-click options to **Import / Open PDF** or start a **Blank / Lined / Grid Notebook**.
+  - **Open Web Links in Default Browser**: paste or type any URL (`https://...`, `www....`, or a domain like `google.com`) in the address bar and press `Enter` to open it in your default browser while keeping your active PDF path intact.
+  - Clean **Dark / Light Mode** and **Dark Page (Invert PDF)** toggle.
+- **Tab Reordering, Grouping &amp; Session Restore**:
+  - Drag a tab to the edge of another tab to **reorder**, or onto the middle to create/join a colored **Tab Group**.
+  - Drag a tab outside the bar/sidebar to detach it into its own standalone window.
+  - Choose **`Keep in Session`** on exit to preserve unsaved drafts &amp; open tabs — restored reliably even when launching by double-clicking a new PDF in File Explorer.
+- **Standard ISO PDF Annotations (`/Ink`, `/Highlight`, `/FreeText`)**:
+  - Pen and highlighter strokes save as real ISO PDF **`/Ink`** annotations with **`/AP /N`** appearance streams (round caps/joins &amp; transparency), and text notes save as **`/FreeText`** annotations (including crisp Arabic/Unicode rendering).
+  - **Full Cross-Viewer Compatibility**: Open PDFs annotated in **Microsoft Edge, Chrome, Adobe Acrobat, Xodo, Foxit, or Apple Preview** and **erase or edit their annotations directly** in Exception PDF — and send your annotated PDFs to anyone else to edit or erase in their viewer too!
+  - Preserves clickable `/Link` annotations inside PDFs.
 - **Upgraded Tapered Pressure Ink Engine**:
   - Variable-width tapered ribbon strokes with real **Wacom pressure sensitivity**, `getCoalescedEvents()`, zero-lag cached canvas drawing, and a live colored pen-tip cursor.
-  - **Draw &amp; Erase over Text Notes**: Pen, Highlighter, Eraser, and Snip work cleanly on top of text boxes without opening or dragging them — switch to **Text** mode to edit inside any box.
-  - **Red Laser Pointer**: compact icon-only glowing red pointer with an auto-fading trail (`1.4s`) that never edits or dirties the PDF.
-- **Pen-First Scrolling &amp; Smart Selection**:
-  - Smooth mobile-like **momentum/inertia scroll** in Scroll mode (and in the margins outside PDF pages even when a tool is active).
-  - **Selectable PDF Text Layer** in Scroll mode with a floating **Selection Action Bar** (**Copy**, **Highlight**, **Translate**) that works across single or multiple pages.
-- **Translate (`EN ↔ AR` / `Auto`)**:
-  - Choose `Auto → AR`, `EN → AR`, `AR → EN`, or `Auto → EN` with automatic Arabic detection and RTL/LTR switching.
-  - Lightweight (`0 KB` added): calls Google Translate's free web endpoint on demand (with MyMemory fallback).
-- **Split Screen (`◫`)**: Open **2 PDFs** or a **PDF + Notebook** side-by-side with a draggable resizer and independent tools, zoom, and scroll.
-- **Collapsible Side Note Pages &amp; Blank Notebooks**: Attach **Blank / Lined / Grid** note pages side-by-side next to any slide (`‹` / `Note ▸`), or open standalone notebooks with endless `+ Add Page`.
-- **Smart Slide Bookmarks**: Star any slide to jump back in one click — **automatically pre-fills the slide's title** (largest heading font) and embeds bookmarks inside saved PDFs so they sync directly to Android.
-- **Word to PDF (`Open With` / Drag &amp; Drop)**: Opens `.docx` / `.doc` files by converting them via installed Microsoft Word (zero extra bloat) and prompts to save as `.pdf`.
-- **Remember Last Reading Position**: Reopening any PDF restores the exact page, scroll position, and zoom level.
-- **Print PDF (`Ctrl+P`)**: Opens a clean native Chromium Print Preview window (saves pending edits first so all ink, highlights, Arabic text notes, and side notes are included).
-- **Built-in Audio Mixer &amp; Focus Sounds (`♪`)**: Windows **Now Playing** mini player, live per-app volume mixer with real icons, and offline looping ambient sounds (**Rain**, **Trees**, **Waves**, **Campfire**).
-- **Snip &amp; Native Clipboard (`Ctrl+V`)**: Capture any region to a Side Note, Notebook, or Windows clipboard.
-- **Real PDF Saving &amp; Smart Save Button**: Embeds strokes, highlights, **3× crisp PNG Arabic/Unicode text notes**, snipped images, side-note pairings, and bookmarks right into standard PDFs (`pdf-lib`). The Save button dims when all changes are saved and lights up when there are unsaved edits.
-- **Performance**: Lazy on-demand page rendering (`IntersectionObserver`), `RenderTask` cancellation, page caching, and GPU pixel caps for instant opening and smooth scrolling even on large PDFs.
+  - **Draw &amp; Erase over Text Notes** without accidentally selecting or moving text boxes.
+  - **Red Laser Pointer**: glowing red pointer with an auto-fading trail (`1.4s`) that never edits or dirties the PDF.
+- **Pen-First Scrolling, Smart Selection &amp; Translation (`EN ↔ AR` / `Auto`)**:
+  - Smooth momentum/inertia scroll, selectable PDF text layer, and floating **Selection Action Bar** (**Copy**, **Highlight**, **Translate**).
+  - Lightweight on-demand translation (`Auto → AR`, `EN → AR`, `AR → EN`, `Auto → EN`) with automatic RTL/LTR layout.
+- **Split Screen (`◫`), Side Note Pages &amp; Blank Notebooks**:
+  - Open **2 PDFs** or a **PDF + Notebook** side-by-side with a draggable resizer.
+  - Attach collapsible **Blank / Lined / Grid** Side Note pages next to any slide (`‹` / `Note ▸`), or create standalone notebooks.
+- **Study Tools**:
+  - **Study / Pomodoro Timer** with presets (`15m` / `25m` / `45m` / `60m`) and custom durations.
+  - **Periodic Reminder (`تذكير`)**: non-intrusive floating reminder banner (enabled every 5 minutes by default, fully customizable or toggleable in **`⋮` → Reminder**).
+  - **Built-in Audio Mixer &amp; Focus Sounds (`♪`)**: Windows **Now Playing** mini player, live per-app volume mixer, and offline looping ambient sounds (**Rain**, **Trees**, **Waves**, **Campfire**).
+  - **Smart Slide Bookmarks** (auto-fills slide titles &amp; syncs to Android), **Word to PDF** (`.docx` / `.doc`), **Print PDF (`Ctrl+P`)**, **Snip &amp; Paste (`Ctrl+V`)**, and **Remember Last Reading Position**.
+- **High-Speed Performance Engine**:
+  - Lazy on-demand page rendering (`IntersectionObserver`) with **automatic off-screen canvas eviction** (`>3400px`) on large PDFs to keep RAM/GPU tiny and scrolling silky smooth.
+  - Fast-path `<0.5ms` Buffer pre-scan on PDF open, `RenderTask` cancellation, and CSS `contain: layout style paint` compositor isolation.
 
 ### Android Mobile App (`ExceptionPDF-Android.apk`)
-- **Open With / Share** integration for PDFs from any app
-- **Multi-Tab Strip** (each tab keeps its own page, zoom, and annotations)
-- **Fixed Toolbars + Smooth Pinch-to-Zoom** (lazy page virtualization + GPU pixel cap — never freezes and never jumps to page 1)
-- **Editing Toolbar**: Scroll/Select, **Pen**, **Highlighter**, **Eraser**, **Text**, quick colors, and **Undo** (auto-saved per PDF)
-- **PC → Mobile Sync**: Automatically imports **bookmarks**, **side-by-side note pairs** (with `Note ▸` / `‹` toggle), and **Arabic/English text notes** from PDFs saved on Windows
-- **Dark Page Mode (Invert PDF)**, **Light/Dark Theme**, **Remember Last Page**, **Dual View (`◫`)**, and **EN ↔ AR Translation**
+- **Clean Native Redesign**: Crisp uniform stroke SVG icons (`1.7px`) and frosted-glass translucent chrome (`backdrop-filter: blur`).
+- **Immersive Full-Screen Reading**: Pinching to zoom in (or tapping `+`) automatically hides all top and bottom bars so **100% of the screen is pure PDF**; tap once anywhere on the page to toggle the bars smoothly.
+- **Send a Copy (Native Share)**: Export your edited PDF (with standard ISO `/Ink` &amp; `/FreeText` annotations via offline `pdf-lib`) and share directly to **WhatsApp, Telegram, Gmail, Drive**, or any app.
+- **60–120fps Ink Drawing**: `requestAnimationFrame`-batched canvas drawing separated from text-note DOM updates, plus off-screen page eviction and GPU pixel caps.
+- **Full Study Suite**: Multi-tab strip, **Open With / Share** integration, **Pen / Highlighter / Eraser / Text / Undo**, **PC → Mobile sync** (annotations, bookmarks, side-note pairings), **Dual View (`◫`)**, **Dark Page Mode**, **Light/Dark Theme**, **EN ↔ AR Translation**, and in-app update banner.
 
 ---
 
