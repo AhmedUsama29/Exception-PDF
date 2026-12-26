@@ -3,7 +3,155 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { PDFDocument, rgb, StandardFonts, degrees } = require('pdf-lib');
+const {
+  PDFDocument,
+  PDFName,
+  PDFDict,
+  PDFArray,
+  PDFRawStream,
+  PDFString,
+  PDFHexString,
+  decodePDFRawStream,
+  rgb,
+  StandardFonts,
+  degrees
+} = require('pdf-lib');
+
+const EMBEDDED_ANN_NAME = 'exception-pdf-annotations.json';
+const OVERLAY_START_TAG = '/ExceptionPDF BMC';
+const OVERLAY_END_TAG = '/ExceptionPDF_END BMC EMC';
+
+function readStreamText(doc, refOrObj) {
+  try {
+    const obj = doc.context.lookup(refOrObj);
+    if (!obj) return '';
+    if (obj instanceof PDFRawStream) {
+      const decoded = decodePDFRawStream(obj).decode();
+      return Buffer.from(decoded).toString('latin1');
+    }
+  } catch {}
+  return '';
+}
+
+function stripOverlayStreamsFromPage(doc, page) {
+  try {
+    const contentsObj = page.node.lookup(PDFName.of('Contents'));
+    if (!contentsObj || !(contentsObj instanceof PDFArray)) return false;
+    const arr = contentsObj.asArray();
+    const kept = [];
+    let inOverlay = false;
+    let removedAny = false;
+    for (let i = 0; i < arr.length; i++) {
+      const ref = arr[i];
+      const txt = readStreamText(doc, ref).trim();
+      if (txt === OVERLAY_START_TAG || txt.startsWith(OVERLAY_START_TAG + '\n') || txt.startsWith(OVERLAY_START_TAG + '\r')) {
+        inOverlay = true;
+        removedAny = true;
+        // Single-stream overlay (start & end in same stream)
+        if (txt.endsWith('EMC')) inOverlay = false;
+        continue;
+      }
+      if (inOverlay) {
+        removedAny = true;
+        if (txt === 'EMC' || txt === OVERLAY_END_TAG || txt.endsWith('\nEMC') || txt.endsWith(' EMC')) {
+          inOverlay = false;
+        }
+        continue;
+      }
+      kept.push(ref);
+    }
+    if (removedAny) {
+      const newArr = doc.context.obj(kept);
+      page.node.set(PDFName.of('Contents'), newArr);
+    }
+    return removedAny;
+  } catch {
+    return false;
+  }
+}
+
+function getEmbeddedFileName(dict) {
+  const candidates = [PDFName.of('UF'), PDFName.of('F')];
+  for (const key of candidates) {
+    const val = dict.lookup(key);
+    if (!val) continue;
+    if (val instanceof PDFString || val instanceof PDFHexString) {
+      return val.decodeText();
+    }
+  }
+  return '';
+}
+
+async function extractEmbeddedAnnotations(bytesBuffer) {
+  try {
+    const doc = await PDFDocument.load(bytesBuffer, { ignoreEncryption: true });
+    const names = doc.catalog.lookup(PDFName.of('Names'));
+    if (!(names instanceof PDFDict)) return null;
+    const embeddedFiles = names.lookup(PDFName.of('EmbeddedFiles'));
+    if (!(embeddedFiles instanceof PDFDict)) return null;
+
+    let annJsonStr = null;
+    const visitTree = (node) => {
+      if (!(node instanceof PDFDict) || annJsonStr) return;
+      const namesArr = node.lookup(PDFName.of('Names'));
+      if (namesArr instanceof PDFArray) {
+        const items = namesArr.asArray();
+        for (let i = 0; i + 1 < items.length; i += 2) {
+          const spec = doc.context.lookup(items[i + 1]);
+          if (!(spec instanceof PDFDict)) continue;
+          const fileName = getEmbeddedFileName(spec);
+          if (fileName !== EMBEDDED_ANN_NAME) continue;
+          const ef = spec.lookup(PDFName.of('EF'));
+          if (!(ef instanceof PDFDict)) continue;
+          const stream = ef.lookup(PDFName.of('UF')) || ef.lookup(PDFName.of('F'));
+          if (stream instanceof PDFRawStream) {
+            const raw = decodePDFRawStream(stream).decode();
+            annJsonStr = Buffer.from(raw).toString('utf8');
+            return;
+          }
+        }
+      }
+      const kids = node.lookup(PDFName.of('Kids'));
+      if (kids instanceof PDFArray) {
+        for (const k of kids.asArray()) {
+          visitTree(doc.context.lookup(k));
+          if (annJsonStr) return;
+        }
+      }
+    };
+    visitTree(embeddedFiles);
+    if (!annJsonStr) return null;
+
+    const parsed = JSON.parse(annJsonStr);
+    const byNum = parsed?.annotationsByPageNum;
+    if (!byNum || typeof byNum !== 'object') return null;
+
+    const annotations = {};
+    for (const [pageNumStr, val] of Object.entries(byNum)) {
+      if (!val) continue;
+      const hasContent = (Array.isArray(val.strokes) && val.strokes.length > 0)
+        || (Array.isArray(val.texts) && val.texts.length > 0);
+      if (hasContent) {
+        annotations[`pdf:${pageNumStr}`] = {
+          strokes: Array.isArray(val.strokes) ? val.strokes : [],
+          texts: Array.isArray(val.texts) ? val.texts : []
+        };
+      }
+    }
+
+    let strippedAny = false;
+    for (const page of doc.getPages()) {
+      if (stripOverlayStreamsFromPage(doc, page)) strippedAny = true;
+    }
+
+    // If we have editable annotations, return clean stripped bytes so strokes never double-render!
+    const cleanBytes = strippedAny ? await doc.save() : bytesBuffer;
+    return { annotations, cleanBytes };
+  } catch (err) {
+    console.warn('Could not extract embedded annotations:', err.message);
+    return null;
+  }
+}
 
 // Preserve existing user config/shortcuts if upgrading from earlier versions
 try {
@@ -548,7 +696,7 @@ ipcMain.handle('open-file-dialog', async (e) => {
   return result.filePaths;
 });
 
-ipcMain.handle('read-pdf-file', (_event, rawPath) => {
+ipcMain.handle('read-pdf-file', async (_event, rawPath) => {
   try {
     let cleaned = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
     if (/^file:\/\//i.test(cleaned)) {
@@ -576,6 +724,7 @@ ipcMain.handle('read-pdf-file', (_event, rawPath) => {
     let annotations = {};
     let pagePlan = null;
     let bytesBuffer;
+    let loadedFromLocalMeta = false;
 
     if (fs.existsSync(metaPath) && fs.existsSync(basePath)) {
       try {
@@ -586,6 +735,7 @@ ipcMain.handle('read-pdf-file', (_event, rawPath) => {
           bytesBuffer = fs.readFileSync(basePath);
           annotations = meta.annotations || {};
           pagePlan = Array.isArray(meta.pagePlan) ? meta.pagePlan : null;
+          loadedFromLocalMeta = true;
         } else {
           bytesBuffer = fs.readFileSync(resolved);
         }
@@ -594,6 +744,15 @@ ipcMain.handle('read-pdf-file', (_event, rawPath) => {
       }
     } else {
       bytesBuffer = fs.readFileSync(resolved);
+    }
+
+    // If opened from another PC / sent by a friend / moved, extract embedded editable annotations from the PDF itself!
+    if (!loadedFromLocalMeta) {
+      const embedded = await extractEmbeddedAnnotations(bytesBuffer);
+      if (embedded) {
+        bytesBuffer = embedded.cleanBytes;
+        annotations = embedded.annotations;
+      }
     }
 
     if (fs.existsSync(draftPath)) {
@@ -688,6 +847,7 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
 
     const annMap = annotations || {};
     const imageCache = new Map();
+    const embeddedByPageNum = {};
 
     for (let i = 0; i < plan.length; i++) {
       const item = plan[i];
@@ -761,15 +921,39 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
         }
       }
 
+      // Always strip any old ExceptionPDF overlay stream before drawing current live annotations
+      stripOverlayStreamsFromPage(outDoc, page);
+
       const pageKey = item.key || (item.type === 'pdf' ? `pdf:${(item.pdfPageIndex ?? 0) + 1}` : null);
       const pageItems = (pageKey && annMap[pageKey]) || annMap[String(i + 1)];
       if (!pageItems) continue;
+
+      const strokes = Array.isArray(pageItems?.strokes) ? pageItems.strokes : [];
+      const texts = Array.isArray(pageItems?.texts) ? pageItems.texts : [];
+      if (!strokes.length && !texts.length) continue;
+
+      // Save editable copy keyed by 1-based page number inside the PDF itself
+      embeddedByPageNum[String(i + 1)] = {
+        strokes,
+        texts: texts.map(({ renderedPng, wNorm, hNorm, ...rest }) => rest)
+      };
+
+      // Wrap drawn overlay inside /ExceptionPDF BMC ... EMC so any copy of Exception PDF can strip & edit it cleanly
+      const startStream = outDoc.context.flateStream(`${OVERLAY_START_TAG}\n`);
+      const startRef = outDoc.context.register(startStream);
+      page.node.normalize();
+      const contentsArr = page.node.lookup(PDFName.of('Contents'));
+      if (contentsArr instanceof PDFArray) {
+        contentsArr.push(startRef);
+      }
+      // Force pdf-lib to write our strokes & texts into a fresh isolated content stream inside BMC/EMC
+      page.contentStream = undefined;
+      page.contentStreamRef = undefined;
 
       const { width: pageW } = page.getSize();
       const rot = ((page.getRotation().angle % 360) + 360) % 360;
 
       // Draw strokes (pen & highlighter)
-      const strokes = Array.isArray(pageItems?.strokes) ? pageItems.strokes : [];
       for (const s of strokes) {
         if (!s.points || s.points.length < 1) continue;
         const color = hexToRgb(s.color);
@@ -790,7 +974,6 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
       }
 
       // Draw text annotations (supports Arabic/Unicode via rendered PNG + crisp ASCII fallback)
-      const texts = Array.isArray(pageItems?.texts) ? pageItems.texts : [];
       for (const t of texts) {
         if (!t.text || !t.text.trim()) continue;
         if (t.renderedPng && typeof t.renderedPng === 'string' && t.renderedPng.startsWith('data:image/png')) {
@@ -836,6 +1019,27 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
           }
         });
       }
+      // Close /ExceptionPDF marked-content overlay stream
+      const endStream = outDoc.context.flateStream(`\nEMC\n`);
+      const endRef = outDoc.context.register(endStream);
+      const afterArr = page.node.lookup(PDFName.of('Contents'));
+      if (afterArr instanceof PDFArray) {
+        afterArr.push(endRef);
+      }
+    }
+
+    // Embed editable annotations JSON inside the PDF itself so anyone opening it in Exception PDF can erase/edit them!
+    try {
+      const hasEmbeddedAnn = Object.keys(embeddedByPageNum).length > 0;
+      if (hasEmbeddedAnn) {
+        const annJson = JSON.stringify({ version: 1, annotationsByPageNum: embeddedByPageNum });
+        await outDoc.attach(Buffer.from(annJson, 'utf8'), EMBEDDED_ANN_NAME, {
+          mimeType: 'application/json',
+          description: 'Exception PDF editable annotations'
+        });
+      }
+    } catch (attachErr) {
+      console.warn('Could not attach editable annotations to PDF:', attachErr.message);
     }
 
     // Embed bookmarks & side-note pairing metadata inside PDF Keywords so Mobile & other PCs show them!
