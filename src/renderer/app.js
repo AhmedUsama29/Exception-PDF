@@ -1293,7 +1293,9 @@ async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = tr
       redoStack: []
     };
 
-    state.tabs.push(tab);
+    const replaceIdx = activate ? consumeActiveNewTabIfPresent() : -1;
+    if (replaceIdx >= 0) state.tabs.splice(replaceIdx, 0, tab);
+    else state.tabs.push(tab);
     if (activate || !state.activeTabId) {
       state.activeTabId = tab.id;
     }
@@ -1309,10 +1311,47 @@ async function openPdfPath(rawPath, { groupId = null, zoom = 1.15, activate = tr
   }
 }
 
+async function createNewTab() {
+  const tab = {
+    id: uid(),
+    path: '',
+    name: 'New Tab',
+    isNewTab: true,
+    isNotebook: false,
+    pdfDoc: null,
+    numPages: 0,
+    pagePlan: [],
+    zoom: 1.0,
+    scrollTop: 0,
+    scrollLeft: 0,
+    groupId: null,
+    annotations: {},
+    dirty: false,
+    undoStack: [],
+    redoStack: []
+  };
+  state.tabs.push(tab);
+  state.activeTabId = tab.id;
+  renderTabs();
+  await renderActiveTab();
+  el.addressInput.value = '';
+  el.addressInput.focus();
+  return tab;
+}
+
+function consumeActiveNewTabIfPresent() {
+  const active = getActiveTab();
+  if (!active || !active.isNewTab) return -1;
+  const idx = state.tabs.findIndex((t) => t.id === active.id);
+  if (idx !== -1) state.tabs.splice(idx, 1);
+  return idx;
+}
+
 async function createNewNotebook(template = 'blank') {
   state.noteTemplate = template;
   const num = state.tabs.filter((t) => t.isNotebook).length + 1;
   const name = `Notebook ${num}`;
+  const replaceIdx = consumeActiveNewTabIfPresent();
   const tab = {
     id: uid(),
     path: '',
@@ -1338,7 +1377,8 @@ async function createNewNotebook(template = 'blank') {
     undoStack: [],
     redoStack: []
   };
-  state.tabs.push(tab);
+  if (replaceIdx >= 0) state.tabs.splice(replaceIdx, 0, tab);
+  else state.tabs.push(tab);
   state.activeTabId = tab.id;
   renderTabs();
   await renderActiveTab();
@@ -1435,7 +1475,7 @@ async function renderActiveTab({ anchor = null } = {}) {
   const restoreScrollTop = tab ? (tab.scrollTop || 0) : 0;
   const restoreScrollLeft = tab ? (tab.scrollLeft || 0) : 0;
 
-  if (!tab) {
+  if (!tab || tab.isNewTab) {
     cancelPcRenderTasks();
     el.emptyState.classList.remove('hidden');
     el.pagesContainer.innerHTML = '';
@@ -3298,19 +3338,8 @@ el.winClose.onclick = () => window.api.close();
 
 el.btnNewTab.onclick = (e) => {
   e.stopPropagation();
-  const isHidden = el.popoverNewTab.classList.contains('hidden');
   closePopovers();
-  if (isHidden) {
-    const rect = el.btnNewTab.getBoundingClientRect();
-    const popH = el.popoverNewTab.offsetHeight || 190;
-    const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
-    const topPos = isVertical && rect.bottom + 6 + popH > window.innerHeight - 8
-      ? Math.max(8, rect.top - popH - 6)
-      : Math.max(8, Math.min(window.innerHeight - popH - 8, rect.bottom + 6));
-    el.popoverNewTab.style.top = `${topPos}px`;
-    el.popoverNewTab.style.left = `${Math.max(8, Math.min(window.innerWidth - 260, rect.left))}px`;
-    el.popoverNewTab.classList.remove('hidden');
-  }
+  createNewTab();
 };
 el.ntImportPdf.onclick = () => {
   closePopovers();
@@ -3320,6 +3349,12 @@ el.popoverNewTab.querySelectorAll('[data-new-tpl]').forEach((btn) => {
   btn.onclick = () => {
     const tpl = btn.dataset.newTpl;
     closePopovers();
+    createNewNotebook(tpl);
+  };
+});
+document.querySelectorAll('[data-empty-tpl]').forEach((btn) => {
+  btn.onclick = () => {
+    const tpl = btn.dataset.emptyTpl || 'blank';
     createNewNotebook(tpl);
   };
 });

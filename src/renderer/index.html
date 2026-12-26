@@ -327,8 +327,30 @@
               <svg viewBox="0 0 48 48" width="48" height="48"><path fill="currentColor" opacity="0.2" d="M12 6h16l10 10v26a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><path fill="currentColor" d="M12 5a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3V15.5L28.5 5H12Zm0 2h15v10h10v25a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm17 1.4L36.6 15H29V8.4Z"/></svg>
             </div>
             <h2>Exception PDF</h2>
-            <p>Simple, fast PDF reading built for Wacom & pen workflows.<br/>Drag & drop a PDF anywhere or click below.</p>
-            <button id="btn-empty-open" class="primary-btn">Open PDF File</button>
+            <p>Open a PDF, create a blank notebook, or paste a link/path in the bar above.</p>
+            <div class="empty-actions">
+              <button id="btn-empty-open" class="primary-btn" type="button">
+                <svg viewBox="0 0 20 20" width="15" height="15" style="margin-right:6px;vertical-align:-2px;"><path fill="currentColor" d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.17a1.5 1.5 0 0 1 1.06.44l1.12 1.12H16A1.5 1.5 0 0 1 17.5 7v7.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z"/></svg>
+                Import / Open PDF
+              </button>
+            </div>
+            <div class="empty-nb-section">
+              <div class="empty-nb-label">Or start a new notebook</div>
+              <div class="nt-tpl-grid empty-tpl-grid">
+                <button class="nt-tpl-btn" type="button" data-empty-tpl="blank">
+                  <span class="nt-tpl-preview tpl-blank"></span>
+                  <span>Blank</span>
+                </button>
+                <button class="nt-tpl-btn" type="button" data-empty-tpl="lined">
+                  <span class="nt-tpl-preview tpl-lined"></span>
+                  <span>Lined</span>
+                </button>
+                <button class="nt-tpl-btn" type="button" data-empty-tpl="grid">
+                  <span class="nt-tpl-preview tpl-grid"></span>
+                  <span>Grid</span>
+                </button>
+              </div>
+            </div>
             <div class="empty-hints">
               <span><kbd>Esc</kbd> Scroll</span>
               <span><kbd>P</kbd> Pen</span>
