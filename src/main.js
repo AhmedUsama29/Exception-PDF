@@ -8,6 +8,7 @@ const {
   PDFName,
   PDFDict,
   PDFArray,
+  PDFNumber,
   PDFRawStream,
   PDFString,
   PDFHexString,
@@ -16,6 +17,380 @@ const {
   StandardFonts,
   degrees
 } = require('pdf-lib');
+
+const EDITABLE_ANNOT_SUBTYPES = new Set(['Ink', 'Highlight', 'FreeText']);
+
+function pdfToNormPoint(px, py, page) {
+  const { width, height } = page.getSize();
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  if (rot === 90) {
+    return { x: py / h, y: px / w };
+  }
+  if (rot === 180) {
+    return { x: 1 - px / w, y: py / h };
+  }
+  if (rot === 270) {
+    return { x: 1 - py / h, y: 1 - px / w };
+  }
+  return { x: px / w, y: 1 - py / h };
+}
+
+function hexToRgbArray(hex) {
+  const clean = String(hex || '#000000').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean.padEnd(6, '0').slice(0, 6);
+  const num = parseInt(full, 16) || 0;
+  return [
+    ((num >> 16) & 255) / 255,
+    ((num >> 8) & 255) / 255,
+    (num & 255) / 255
+  ];
+}
+
+function rgbArrayToHex(arr, fallback = '#2563eb') {
+  if (!Array.isArray(arr) || arr.length < 3) return fallback;
+  const toHex = (v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0');
+  return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`;
+}
+
+function readNum(doc, item) {
+  const obj = doc.context.lookup(item);
+  return obj instanceof PDFNumber ? obj.asNumber() : NaN;
+}
+
+function readNumArray(doc, pdfObj) {
+  const obj = doc.context.lookup(pdfObj);
+  if (!(obj instanceof PDFArray)) return [];
+  return obj.asArray().map((x) => readNum(doc, x)).filter((n) => Number.isFinite(n));
+}
+
+function readPdfText(doc, pdfObj) {
+  const obj = doc.context.lookup(pdfObj);
+  if (obj instanceof PDFString || obj instanceof PDFHexString) {
+    return obj.decodeText();
+  }
+  return '';
+}
+
+function ensurePageAnnotsArray(doc, page) {
+  let annots = page.node.lookup(PDFName.of('Annots'));
+  if (!(annots instanceof PDFArray)) {
+    annots = doc.context.obj([]);
+    page.node.set(PDFName.of('Annots'), annots);
+  }
+  return annots;
+}
+
+function stripStandardEditableAnnotsFromPage(doc, page) {
+  const annotsObj = page.node.lookup(PDFName.of('Annots'));
+  if (!(annotsObj instanceof PDFArray)) return 0;
+  const kept = [];
+  let removed = 0;
+  for (const ref of annotsObj.asArray()) {
+    const dict = doc.context.lookup(ref);
+    if (dict instanceof PDFDict) {
+      const sub = dict.lookup(PDFName.of('Subtype'));
+      const subName = sub instanceof PDFName ? sub.decodeText().replace(/^\//, '') : '';
+      if (EDITABLE_ANNOT_SUBTYPES.has(subName)) {
+        removed++;
+        continue;
+      }
+    }
+    kept.push(ref);
+  }
+  if (removed > 0) {
+    page.node.set(PDFName.of('Annots'), doc.context.obj(kept));
+  }
+  return removed;
+}
+
+function parseColorFromDA(daStr) {
+  if (!daStr) return { color: '#111827', fontSize: 14 };
+  let fontSize = 14;
+  const fMatch = /\/[^\s]+\s+([\d.]+)\s+Tf/.exec(daStr);
+  if (fMatch) fontSize = Math.max(8, parseFloat(fMatch[1]) || 14);
+  let color = '#111827';
+  const rgMatch = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(daStr);
+  if (rgMatch) {
+    color = rgbArrayToHex([parseFloat(rgMatch[1]), parseFloat(rgMatch[2]), parseFloat(rgMatch[3])]);
+  }
+  return { color, fontSize };
+}
+
+function addInkAnnotation(doc, page, stroke) {
+  if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 1) return;
+  const { width: pageW } = page.getSize();
+  const isHl = stroke.tool === 'highlighter';
+  const opacity = isHl ? (stroke.opacity ?? 0.35) : (stroke.opacity ?? 1);
+  const thickness = Math.max(1, (stroke.widthNorm || 0.003) * pageW);
+  const rgbArr = hexToRgbArray(stroke.color || (isHl ? '#facc15' : '#2563eb'));
+
+  const pts = stroke.points.map((pt) => normToPdfPoint(pt.x, pt.y, page));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const flat = [];
+  for (const p of pts) {
+    flat.push(Number(p.x.toFixed(2)), Number(p.y.toFixed(2)));
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const pad = Math.max(2, thickness / 2 + 1);
+  const rect = [minX - pad, minY - pad, maxX + pad, maxY + pad].map((n) => Number(n.toFixed(2)));
+
+  // Standard /AP /N Form XObject so ALL PDF viewers (Edge, Chrome, Adobe, Preview, Xodo, Android) render identically!
+  const gsDict = doc.context.obj({
+    Type: PDFName.of('ExtGState'),
+    CA: opacity,
+    ca: opacity
+  });
+  const resources = doc.context.obj({
+    ExtGState: doc.context.obj({ GS0: doc.context.register(gsDict) })
+  });
+
+  const pathOps = [
+    'q',
+    '/GS0 gs',
+    `${rgbArr[0].toFixed(3)} ${rgbArr[1].toFixed(3)} ${rgbArr[2].toFixed(3)} RG`,
+    `${thickness.toFixed(2)} w`,
+    '1 J',
+    '1 j'
+  ];
+  if (pts.length === 1) {
+    const p = pts[0];
+    pathOps.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} m`);
+    pathOps.push(`${(p.x + 0.01).toFixed(2)} ${p.y.toFixed(2)} l`);
+  } else {
+    pathOps.push(`${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} m`);
+    for (let j = 1; j < pts.length; j++) {
+      pathOps.push(`${pts[j].x.toFixed(2)} ${pts[j].y.toFixed(2)} l`);
+    }
+  }
+  pathOps.push('S', 'Q');
+
+  const apStream = doc.context.flateStream(pathOps.join('\n'), {
+    Type: PDFName.of('XObject'),
+    Subtype: PDFName.of('Form'),
+    FormType: 1,
+    BBox: doc.context.obj(rect),
+    Resources: resources
+  });
+  const apRef = doc.context.register(apStream);
+
+  const annotDict = doc.context.obj({
+    Type: PDFName.of('Annot'),
+    Subtype: PDFName.of('Ink'),
+    Rect: doc.context.obj(rect),
+    InkList: doc.context.obj([doc.context.obj(flat)]),
+    C: doc.context.obj(rgbArr.map((v) => Number(v.toFixed(3)))),
+    CA: opacity,
+    BS: doc.context.obj({
+      Type: PDFName.of('Border'),
+      W: Number(thickness.toFixed(2)),
+      S: PDFName.of('S')
+    }),
+    F: 4,
+    T: PDFString.of('Exception PDF'),
+    AP: doc.context.obj({ N: apRef })
+  });
+  const annotRef = doc.context.register(annotDict);
+  ensurePageAnnotsArray(doc, page).push(annotRef);
+}
+
+function addFreeTextAnnotation(doc, page, textItem, font, embeddedPng) {
+  if (!textItem || !textItem.text || !textItem.text.trim()) return;
+  const { width: pageW, height: pageH } = page.getSize();
+  const fontSize = Math.max(8, (textItem.fontSizeNorm || 0.022) * pageW);
+  const rgbArr = hexToRgbArray(textItem.color || '#111827');
+  const da = `${rgbArr[0].toFixed(3)} ${rgbArr[1].toFixed(3)} ${rgbArr[2].toFixed(3)} rg /Helv ${fontSize.toFixed(1)} Tf`;
+
+  let drawW, drawH, drawX, drawY, apStream;
+  if (embeddedPng) {
+    drawW = Math.max(8, (textItem.wNorm || 0.15) * pageW);
+    drawH = Math.max(8, (textItem.hNorm || 0.04) * pageH);
+    drawX = Math.max(0, (textItem.x || 0) * pageW);
+    drawY = Math.max(0, pageH - ((textItem.y || 0) * pageH) - drawH);
+    const ops = [
+      'q',
+      `${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${drawX.toFixed(2)} ${drawY.toFixed(2)} cm`,
+      '/Im0 Do',
+      'Q'
+    ].join('\n');
+    apStream = doc.context.flateStream(ops, {
+      Type: PDFName.of('XObject'),
+      Subtype: PDFName.of('Form'),
+      FormType: 1,
+      BBox: doc.context.obj([drawX, drawY, drawX + drawW, drawY + drawH]),
+      Resources: doc.context.obj({ XObject: doc.context.obj({ Im0: embeddedPng.ref }) })
+    });
+  } else {
+    const lines = textItem.text.split('\n');
+    const lineHeight = fontSize * 1.25;
+    const startPt = normToPdfPoint(textItem.x || 0, textItem.y || 0, page);
+    const maxChars = Math.max(4, ...lines.map((l) => l.length));
+    drawW = Math.max(40, maxChars * fontSize * 0.58);
+    drawH = Math.max(fontSize * 1.4, lines.length * lineHeight + 4);
+    drawX = startPt.x;
+    drawY = Math.max(0, startPt.y - drawH);
+    const ops = ['q', `${rgbArr[0].toFixed(3)} ${rgbArr[1].toFixed(3)} ${rgbArr[2].toFixed(3)} rg`];
+    lines.forEach((line, idx) => {
+      const yPos = startPt.y - (idx + 0.9) * lineHeight;
+      const safe = line.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+      ops.push(`BT /F0 ${fontSize.toFixed(1)} Tf ${startPt.x.toFixed(2)} ${yPos.toFixed(2)} Td (${safe}) Tj ET`);
+    });
+    ops.push('Q');
+    apStream = doc.context.flateStream(ops.join('\n'), {
+      Type: PDFName.of('XObject'),
+      Subtype: PDFName.of('Form'),
+      FormType: 1,
+      BBox: doc.context.obj([drawX, drawY, drawX + drawW, drawY + drawH]),
+      Resources: doc.context.obj({ Font: doc.context.obj({ F0: font.ref }) })
+    });
+  }
+
+  const apRef = doc.context.register(apStream);
+  const annotDict = doc.context.obj({
+    Type: PDFName.of('Annot'),
+    Subtype: PDFName.of('FreeText'),
+    Rect: doc.context.obj([drawX, drawY, drawX + drawW, drawY + drawH].map((n) => Number(n.toFixed(2)))),
+    Contents: PDFHexString.fromText(textItem.text),
+    DA: PDFString.of(da),
+    F: 4,
+    T: PDFString.of('Exception PDF'),
+    AP: doc.context.obj({ N: apRef })
+  });
+  const annotRef = doc.context.register(annotDict);
+  ensurePageAnnotsArray(doc, page).push(annotRef);
+}
+
+async function extractStandardAnnotations(bytesBuffer) {
+  try {
+    const doc = await PDFDocument.load(bytesBuffer, { ignoreEncryption: true });
+    const pages = doc.getPages();
+    const annotations = {};
+    let totalImported = 0;
+
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      const annotsObj = page.node.lookup(PDFName.of('Annots'));
+      if (!(annotsObj instanceof PDFArray)) continue;
+
+      const { width: pageW } = page.getSize();
+      const pageKey = `pdf:${i + 1}`;
+      const strokes = [];
+      const texts = [];
+      const kept = [];
+      let pageRemoved = 0;
+
+      for (const ref of annotsObj.asArray()) {
+        const dict = doc.context.lookup(ref);
+        if (!(dict instanceof PDFDict)) {
+          kept.push(ref);
+          continue;
+        }
+        const sub = dict.lookup(PDFName.of('Subtype'));
+        const subName = sub instanceof PDFName ? sub.decodeText().replace(/^\//, '') : '';
+
+        if (subName === 'Ink') {
+          const inkListObj = dict.lookup(PDFName.of('InkList'));
+          const colorArr = readNumArray(doc, dict.lookup(PDFName.of('C')));
+          const caVal = readNum(doc, dict.lookup(PDFName.of('CA')));
+          const opacity = Number.isFinite(caVal) ? Math.max(0.1, Math.min(1, caVal)) : 1;
+          const bs = dict.lookup(PDFName.of('BS'));
+          const bsW = bs instanceof PDFDict ? readNum(doc, bs.lookup(PDFName.of('W'))) : NaN;
+          const widthPt = Number.isFinite(bsW) && bsW > 0 ? bsW : 2.5;
+          const isHl = opacity < 0.85 || widthPt >= 10;
+          const color = rgbArrayToHex(colorArr, isHl ? '#facc15' : '#2563eb');
+          const widthNorm = widthPt / Math.max(1, pageW);
+
+          if (inkListObj instanceof PDFArray) {
+            for (const pathObj of inkListObj.asArray()) {
+              const coords = readNumArray(doc, pathObj);
+              if (coords.length < 2) continue;
+              const points = [];
+              for (let j = 0; j + 1 < coords.length; j += 2) {
+                const np = pdfToNormPoint(coords[j], coords[j + 1], page);
+                points.push({ x: np.x, y: np.y });
+              }
+              if (points.length) {
+                strokes.push({ tool: isHl ? 'highlighter' : 'pen', color, opacity, widthNorm, points });
+                totalImported++;
+              }
+            }
+          }
+          pageRemoved++;
+          continue;
+        }
+
+        if (subName === 'Highlight') {
+          const colorArr = readNumArray(doc, dict.lookup(PDFName.of('C')));
+          const caVal = readNum(doc, dict.lookup(PDFName.of('CA')));
+          const opacity = Number.isFinite(caVal) ? Math.max(0.15, Math.min(0.6, caVal)) : 0.35;
+          const color = rgbArrayToHex(colorArr, '#facc15');
+          const quads = readNumArray(doc, dict.lookup(PDFName.of('QuadPoints')));
+          if (quads.length >= 8) {
+            for (let q = 0; q + 7 < quads.length; q += 8) {
+              const x1 = (quads[q] + quads[q + 4]) / 2;
+              const y1 = (quads[q + 1] + quads[q + 5]) / 2;
+              const x2 = (quads[q + 2] + quads[q + 6]) / 2;
+              const y2 = (quads[q + 3] + quads[q + 7]) / 2;
+              const hPt = Math.max(6, Math.hypot(quads[q] - quads[q + 4], quads[q + 1] - quads[q + 5]));
+              const p1 = pdfToNormPoint(x1, y1, page);
+              const p2 = pdfToNormPoint(x2, y2, page);
+              strokes.push({
+                tool: 'highlighter',
+                color,
+                opacity,
+                widthNorm: hPt / Math.max(1, pageW),
+                points: [p1, p2]
+              });
+              totalImported++;
+            }
+          }
+          pageRemoved++;
+          continue;
+        }
+
+        if (subName === 'FreeText') {
+          const text = readPdfText(doc, dict.lookup(PDFName.of('Contents')));
+          const rect = readNumArray(doc, dict.lookup(PDFName.of('Rect')));
+          if (text && rect.length >= 4) {
+            const daStr = readPdfText(doc, dict.lookup(PDFName.of('DA')));
+            const { color, fontSize } = parseColorFromDA(daStr);
+            const topLeft = pdfToNormPoint(Math.min(rect[0], rect[2]), Math.max(rect[1], rect[3]), page);
+            texts.push({
+              text,
+              x: Math.max(0, Math.min(0.98, topLeft.x)),
+              y: Math.max(0, Math.min(0.98, topLeft.y)),
+              color,
+              fontSizeNorm: fontSize / Math.max(1, pageW)
+            });
+            totalImported++;
+          }
+          pageRemoved++;
+          continue;
+        }
+
+        kept.push(ref);
+      }
+
+      if (pageRemoved > 0) {
+        page.node.set(PDFName.of('Annots'), doc.context.obj(kept));
+      }
+      if (strokes.length || texts.length) {
+        annotations[pageKey] = { strokes, texts };
+      }
+    }
+
+    if (totalImported === 0) return null;
+    const cleanBytes = await doc.save();
+    return { annotations, cleanBytes, count: totalImported };
+  } catch (err) {
+    console.warn('Could not extract standard PDF annotations:', err.message);
+    return null;
+  }
+}
 
 const EMBEDDED_ANN_NAME = 'exception-pdf-annotations.json';
 const OVERLAY_START_TAG = '/ExceptionPDF BMC';
@@ -746,12 +1121,19 @@ ipcMain.handle('read-pdf-file', async (_event, rawPath) => {
       bytesBuffer = fs.readFileSync(resolved);
     }
 
-    // If opened from another PC / sent by a friend / moved, extract embedded editable annotations from the PDF itself!
+    // Check standard ISO PDF annotations (/Ink, /Highlight, /FreeText) from ANY PDF viewer (Edge, Chrome, Adobe, Xodo, Exception PDF)
+    // Fallback to previous ExceptionPDF embedded JSON if opened from an older v1.0.12 pre-release file.
     if (!loadedFromLocalMeta) {
-      const embedded = await extractEmbeddedAnnotations(bytesBuffer);
-      if (embedded) {
-        bytesBuffer = embedded.cleanBytes;
-        annotations = embedded.annotations;
+      const std = await extractStandardAnnotations(bytesBuffer);
+      if (std) {
+        bytesBuffer = std.cleanBytes;
+        annotations = std.annotations;
+      } else {
+        const embedded = await extractEmbeddedAnnotations(bytesBuffer);
+        if (embedded) {
+          bytesBuffer = embedded.cleanBytes;
+          annotations = embedded.annotations;
+        }
       }
     }
 
@@ -921,8 +1303,9 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
         }
       }
 
-      // Always strip any old ExceptionPDF overlay stream before drawing current live annotations
+      // Always strip any old ExceptionPDF overlay stream AND previous editable /Annots before writing current live annotations
       stripOverlayStreamsFromPage(outDoc, page);
+      stripStandardEditableAnnotsFromPage(outDoc, page);
 
       const pageKey = item.key || (item.type === 'pdf' ? `pdf:${(item.pdfPageIndex ?? 0) + 1}` : null);
       const pageItems = (pageKey && annMap[pageKey]) || annMap[String(i + 1)];
@@ -932,114 +1315,29 @@ ipcMain.handle('save-pdf-file', async (e, payload) => {
       const texts = Array.isArray(pageItems?.texts) ? pageItems.texts : [];
       if (!strokes.length && !texts.length) continue;
 
-      // Save editable copy keyed by 1-based page number inside the PDF itself
-      embeddedByPageNum[String(i + 1)] = {
-        strokes,
-        texts: texts.map(({ renderedPng, wNorm, hNorm, ...rest }) => rest)
-      };
-
-      // Wrap drawn overlay inside /ExceptionPDF BMC ... EMC so any copy of Exception PDF can strip & edit it cleanly
-      const startStream = outDoc.context.flateStream(`${OVERLAY_START_TAG}\n`);
-      const startRef = outDoc.context.register(startStream);
-      page.node.normalize();
-      const contentsArr = page.node.lookup(PDFName.of('Contents'));
-      if (contentsArr instanceof PDFArray) {
-        contentsArr.push(startRef);
-      }
-      // Force pdf-lib to write our strokes & texts into a fresh isolated content stream inside BMC/EMC
-      page.contentStream = undefined;
-      page.contentStreamRef = undefined;
-
-      const { width: pageW } = page.getSize();
-      const rot = ((page.getRotation().angle % 360) + 360) % 360;
-
-      // Draw strokes (pen & highlighter)
+      // Write REAL ISO PDF /Ink annotations (compatible with Edge, Chrome, Adobe, Preview, Xodo, Android!)
       for (const s of strokes) {
-        if (!s.points || s.points.length < 1) continue;
-        const color = hexToRgb(s.color);
-        const isHl = s.tool === 'highlighter';
-        const opacity = isHl ? (s.opacity ?? 0.35) : 1;
-        const thickness = Math.max(1, (s.widthNorm || 0.003) * pageW);
-
-        if (s.points.length === 1) {
-          const p = normToPdfPoint(s.points[0].x, s.points[0].y, page);
-          page.drawCircle({ x: p.x, y: p.y, size: thickness / 2, color, opacity });
-        } else {
-          for (let j = 1; j < s.points.length; j++) {
-            const p1 = normToPdfPoint(s.points[j - 1].x, s.points[j - 1].y, page);
-            const p2 = normToPdfPoint(s.points[j].x, s.points[j].y, page);
-            page.drawLine({ start: p1, end: p2, thickness, color, opacity });
-          }
-        }
+        addInkAnnotation(outDoc, page, s);
       }
 
-      // Draw text annotations (supports Arabic/Unicode via rendered PNG + crisp ASCII fallback)
+      // Write REAL ISO PDF /FreeText annotations (with crisp /AP appearance stream for Arabic/Unicode!)
       for (const t of texts) {
         if (!t.text || !t.text.trim()) continue;
+        let embeddedPng = null;
         if (t.renderedPng && typeof t.renderedPng === 'string' && t.renderedPng.startsWith('data:image/png')) {
           try {
-            let embedded = imageCache.get(t.renderedPng);
-            if (!embedded) {
+            embeddedPng = imageCache.get(t.renderedPng);
+            if (!embeddedPng) {
               const b64 = t.renderedPng.split(',')[1];
-              embedded = await outDoc.embedPng(Buffer.from(b64, 'base64'));
-              imageCache.set(t.renderedPng, embedded);
+              embeddedPng = await outDoc.embedPng(Buffer.from(b64, 'base64'));
+              imageCache.set(t.renderedPng, embeddedPng);
             }
-            const { height: pageH } = page.getSize();
-            const drawW = Math.max(8, (t.wNorm || 0.15) * pageW);
-            const drawH = Math.max(8, (t.hNorm || 0.04) * pageH);
-            const drawX = Math.max(0, (t.x || 0) * pageW);
-            const drawY = Math.max(0, pageH - ((t.y || 0) * pageH) - drawH);
-            page.drawImage(embedded, { x: drawX, y: drawY, width: drawW, height: drawH });
-            continue;
           } catch (pngErr) {
-            console.error('Failed to embed text PNG:', pngErr);
+            console.error('Failed to embed text PNG for FreeText annotation:', pngErr);
           }
         }
-        const fontSize = Math.max(8, (t.fontSizeNorm || 0.022) * pageW);
-        const color = hexToRgb(t.color || '#111111');
-        const lines = t.text.split('\n');
-        const lineHeight = fontSize * 1.25;
-        const startPt = normToPdfPoint(t.x, t.y, page);
-
-        lines.forEach((line, idx) => {
-          const yOffset = (idx + 0.9) * lineHeight;
-          const x = rot === 90 ? startPt.x + yOffset : rot === 270 ? startPt.x - yOffset : startPt.x;
-          const y = rot === 180 ? startPt.y + yOffset : (rot === 0 ? startPt.y - yOffset : startPt.y);
-          try {
-            page.drawText(line, {
-              x,
-              y,
-              size: fontSize,
-              font,
-              color,
-              rotate: rot ? degrees(rot) : undefined
-            });
-          } catch {
-            // Skip unsupported glyphs gracefully for StandardFonts
-          }
-        });
+        addFreeTextAnnotation(outDoc, page, t, font, embeddedPng);
       }
-      // Close /ExceptionPDF marked-content overlay stream
-      const endStream = outDoc.context.flateStream(`\nEMC\n`);
-      const endRef = outDoc.context.register(endStream);
-      const afterArr = page.node.lookup(PDFName.of('Contents'));
-      if (afterArr instanceof PDFArray) {
-        afterArr.push(endRef);
-      }
-    }
-
-    // Embed editable annotations JSON inside the PDF itself so anyone opening it in Exception PDF can erase/edit them!
-    try {
-      const hasEmbeddedAnn = Object.keys(embeddedByPageNum).length > 0;
-      if (hasEmbeddedAnn) {
-        const annJson = JSON.stringify({ version: 1, annotationsByPageNum: embeddedByPageNum });
-        await outDoc.attach(Buffer.from(annJson, 'utf8'), EMBEDDED_ANN_NAME, {
-          mimeType: 'application/json',
-          description: 'Exception PDF editable annotations'
-        });
-      }
-    } catch (attachErr) {
-      console.warn('Could not attach editable annotations to PDF:', attachErr.message);
     }
 
     // Embed bookmarks & side-note pairing metadata inside PDF Keywords so Mobile & other PCs show them!
