@@ -101,6 +101,8 @@ const state = {
   pendingSnip: null, // { dataUrl, aspect, sourcePageIndex }
   theme: 'dark',
   invertPdf: false,
+  tabLayout: 'horizontal', // 'horizontal' | 'vertical'
+  verticalTabsWidth: 230,
   shortcuts: getDefaultShortcuts(),
   recordingShortcutId: null
 };
@@ -108,8 +110,18 @@ const state = {
 // ===== DOM Refs =====
 const el = {
   html: document.documentElement,
+  tabStrip: document.getElementById('tab-strip'),
   tabsContainer: document.getElementById('tabs-container'),
   btnNewTab: document.getElementById('btn-new-tab'),
+  btnToggleVtabs: document.getElementById('btn-toggle-vtabs'),
+  btnToggleVtabsMenu: document.getElementById('btn-toggle-vtabs-menu'),
+  vtabsMenuLabel: document.getElementById('vtabs-menu-label'),
+  btnVtabsHorizontal: document.getElementById('btn-vtabs-horizontal'),
+  verticalTabsPane: document.getElementById('vertical-tabs-pane'),
+  vtabsSlot: document.getElementById('vtabs-slot'),
+  vtabsFooter: document.getElementById('vtabs-footer'),
+  vtabsResizer: document.getElementById('vtabs-resizer'),
+  vtabsWindowTitle: document.getElementById('vtabs-window-title'),
   winMin: document.getElementById('win-min'),
   winMax: document.getElementById('win-max'),
   winClose: document.getElementById('win-close'),
@@ -409,6 +421,8 @@ async function saveConfig({ restoreSession = false } = {}) {
   const cfg = {
     theme: state.theme,
     invertPdf: state.invertPdf,
+    tabLayout: state.tabLayout,
+    verticalTabsWidth: state.verticalTabsWidth,
     penColor: state.penColor,
     penWidth: state.penWidth,
     hlColor: state.hlColor,
@@ -429,6 +443,62 @@ async function saveConfig({ restoreSession = false } = {}) {
     activePath: restoreSession ? (active?.path || null) : null
   };
   await window.api.saveConfig(cfg);
+}
+
+function updateVtabsWindowTitle() {
+  if (!el.vtabsWindowTitle) return;
+  const tab = getActiveTab();
+  el.vtabsWindowTitle.textContent = tab ? tab.name : 'Exception PDF';
+}
+
+function applyTabLayout() {
+  const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
+  document.body.classList.toggle('vertical-tabs', isVertical);
+
+  if (el.verticalTabsPane) {
+    el.verticalTabsPane.classList.toggle('hidden', !isVertical);
+    if (isVertical) {
+      el.verticalTabsPane.style.width = `${Math.max(160, Math.min(400, state.verticalTabsWidth || 230))}px`;
+    }
+  }
+  if (el.vtabsResizer) {
+    el.vtabsResizer.classList.toggle('hidden', !isVertical);
+  }
+  if (el.vtabsWindowTitle) {
+    el.vtabsWindowTitle.classList.toggle('hidden', !isVertical);
+    updateVtabsWindowTitle();
+  }
+  if (el.btnToggleVtabs) {
+    el.btnToggleVtabs.classList.toggle('active', isVertical);
+    el.btnToggleVtabs.title = isVertical ? 'Turn off vertical tabs' : 'Turn on vertical tabs';
+  }
+  if (el.vtabsMenuLabel) {
+    el.vtabsMenuLabel.textContent = isVertical ? 'Horizontal Tabs' : 'Vertical Tabs';
+  }
+
+  if (el.tabsContainer && el.btnNewTab) {
+    if (isVertical && el.vtabsSlot && el.vtabsFooter) {
+      if (el.tabsContainer.parentElement !== el.vtabsSlot) {
+        el.vtabsSlot.appendChild(el.tabsContainer);
+      }
+      if (el.btnNewTab.parentElement !== el.vtabsFooter) {
+        el.vtabsFooter.appendChild(el.btnNewTab);
+      }
+    } else if (el.tabStrip && el.vtabsWindowTitle) {
+      if (el.tabsContainer.parentElement !== el.tabStrip) {
+        el.tabStrip.insertBefore(el.tabsContainer, el.vtabsWindowTitle);
+      }
+      if (el.btnNewTab.parentElement !== el.tabStrip) {
+        el.tabStrip.insertBefore(el.btnNewTab, el.vtabsWindowTitle);
+      }
+    }
+  }
+}
+
+function toggleVerticalTabs() {
+  state.tabLayout = state.tabLayout === 'vertical' ? 'horizontal' : 'vertical';
+  applyTabLayout();
+  saveConfig();
 }
 
 function applyTheme() {
@@ -633,9 +703,12 @@ function moveTabRelative(dragTab, targetTab, pos = 'after') {
   }
 }
 
-function getTabDropZone(itemEl, clientX) {
+function getTabDropZone(itemEl, clientX, clientY) {
   const r = itemEl.getBoundingClientRect();
-  const frac = (clientX - r.left) / Math.max(1, r.width);
+  const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
+  const frac = isVertical
+    ? (clientY - r.top) / Math.max(1, r.height)
+    : (clientX - r.left) / Math.max(1, r.width);
   if (frac < 0.28) return 'before';
   if (frac > 0.72) return 'after';
   return 'group';
@@ -659,6 +732,7 @@ function clearTabDropIndicators() {
   });
   const strip = document.getElementById('tab-strip');
   if (strip) strip.classList.remove('drop-ungroup');
+  if (el.verticalTabsPane) el.verticalTabsPane.classList.remove('drop-ungroup');
 }
 
 function renderTabs() {
@@ -735,45 +809,47 @@ function renderTabs() {
     el.tabsContainer.appendChild(createTabEl(tab));
   }
   updateSaveButtonState();
+  updateVtabsWindowTitle();
 }
 
-// Allow dropping a grouped tab onto the empty tab strip / spacer to remove it from its group
+// Allow dropping a grouped tab onto the empty tab strip / sidebar to remove it from its group
 (function wireTabStripUngroupDrop() {
-  const strip = document.getElementById('tab-strip');
-  if (!strip) return;
-  strip.addEventListener('dragover', (e) => {
-    if (!draggedTabId) return;
-    if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
-    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
-    if (!dragTab) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (dragTab.groupId) strip.classList.add('drop-ungroup');
-  });
-  strip.addEventListener('dragleave', (e) => {
-    if (!strip.contains(e.relatedTarget)) strip.classList.remove('drop-ungroup');
-  });
-  strip.addEventListener('drop', (e) => {
-    if (!draggedTabId) return;
-    if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
-    e.preventDefault();
-    droppedOnTabBar = true;
-    clearTabDropIndicators();
-    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
-    if (!dragTab) return;
-    const idx = state.tabs.findIndex((t) => t.id === dragTab.id);
-    if (idx !== -1) {
-      const [moved] = state.tabs.splice(idx, 1);
-      state.tabs.push(moved);
-    }
-    if (dragTab.groupId) {
-      dragTab.groupId = null;
-      cleanupEmptyGroups();
-      showToast('Removed from group');
-    }
-    renderTabs();
-    saveConfig();
-  });
+  const targets = [document.getElementById('tab-strip'), el.verticalTabsPane].filter(Boolean);
+  for (const strip of targets) {
+    strip.addEventListener('dragover', (e) => {
+      if (!draggedTabId) return;
+      if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
+      const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+      if (!dragTab) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dragTab.groupId) strip.classList.add('drop-ungroup');
+    });
+    strip.addEventListener('dragleave', (e) => {
+      if (!strip.contains(e.relatedTarget)) strip.classList.remove('drop-ungroup');
+    });
+    strip.addEventListener('drop', (e) => {
+      if (!draggedTabId) return;
+      if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
+      e.preventDefault();
+      droppedOnTabBar = true;
+      clearTabDropIndicators();
+      const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+      if (!dragTab) return;
+      const idx = state.tabs.findIndex((t) => t.id === dragTab.id);
+      if (idx !== -1) {
+        const [moved] = state.tabs.splice(idx, 1);
+        state.tabs.push(moved);
+      }
+      if (dragTab.groupId) {
+        dragTab.groupId = null;
+        cleanupEmptyGroups();
+        showToast('Removed from group');
+      }
+      renderTabs();
+      saveConfig();
+    });
+  }
 })();
 
 function createTabEl(tab) {
@@ -828,7 +904,7 @@ function createTabEl(tab) {
     if (!draggedTabId || draggedTabId === tab.id) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    const zone = getTabDropZone(item, e.clientX);
+    const zone = getTabDropZone(item, e.clientX, e.clientY);
     item.classList.remove('drop-group-target', 'drop-insert-before', 'drop-insert-after');
     if (zone === 'before') item.classList.add('drop-insert-before');
     else if (zone === 'after') item.classList.add('drop-insert-after');
@@ -842,7 +918,7 @@ function createTabEl(tab) {
     e.preventDefault();
     e.stopPropagation();
     droppedOnTabBar = true;
-    const zone = getTabDropZone(item, e.clientX);
+    const zone = getTabDropZone(item, e.clientX, e.clientY);
     clearTabDropIndicators();
 
     const dragTab = state.tabs.find((t) => t.id === draggedTabId);
@@ -897,12 +973,18 @@ function createTabEl(tab) {
     clearTabDropIndicators();
     if (wasDroppedInBar) return;
 
-    // Only tear out if dragged clearly below the tab strip or outside the window bounds
-    const droppedOutside =
-      e.clientY > 68 ||
-      e.clientY < -18 ||
-      e.clientX < -20 ||
-      e.clientX > window.innerWidth + 20;
+    // Only tear out if dragged clearly outside the tab bar / sidebar or outside the window bounds
+    const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
+    const paneRight = el.verticalTabsPane ? el.verticalTabsPane.getBoundingClientRect().right : 240;
+    const droppedOutside = isVertical
+      ? (e.clientX > paneRight + 48 ||
+         e.clientX < -20 ||
+         e.clientY < -18 ||
+         e.clientY > window.innerHeight + 20)
+      : (e.clientY > 68 ||
+         e.clientY < -18 ||
+         e.clientX < -20 ||
+         e.clientX > window.innerWidth + 20);
     if (!droppedOutside || state.tabs.length < 2) return;
 
     await window.api.detachTab({
@@ -1358,6 +1440,7 @@ async function renderActiveTab({ anchor = null } = {}) {
     el.emptyState.classList.remove('hidden');
     el.pagesContainer.innerHTML = '';
     el.addressInput.value = '';
+    updateVtabsWindowTitle();
     el.pageInput.value = '0';
     el.pageCount.textContent = '0';
     el.zoomInput.value = '100%';
@@ -1368,6 +1451,7 @@ async function renderActiveTab({ anchor = null } = {}) {
 
   el.emptyState.classList.add('hidden');
   el.addressInput.value = tab.path;
+  updateVtabsWindowTitle();
   tab.numPages = tab.pagePlan.length;
   el.pageCount.textContent = String(tab.numPages);
   el.zoomInput.value = `${Math.round(tab.zoom * 100)}%`;
@@ -3218,7 +3302,12 @@ el.btnNewTab.onclick = (e) => {
   closePopovers();
   if (isHidden) {
     const rect = el.btnNewTab.getBoundingClientRect();
-    el.popoverNewTab.style.top = `${rect.bottom + 6}px`;
+    const popH = el.popoverNewTab.offsetHeight || 190;
+    const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
+    const topPos = isVertical && rect.bottom + 6 + popH > window.innerHeight - 8
+      ? Math.max(8, rect.top - popH - 6)
+      : Math.max(8, Math.min(window.innerHeight - popH - 8, rect.bottom + 6));
+    el.popoverNewTab.style.top = `${topPos}px`;
     el.popoverNewTab.style.left = `${Math.max(8, Math.min(window.innerWidth - 260, rect.left))}px`;
     el.popoverNewTab.classList.remove('hidden');
   }
@@ -3237,10 +3326,81 @@ el.popoverNewTab.querySelectorAll('[data-new-tpl]').forEach((btn) => {
 el.btnOpenFile.onclick = openFileDialog;
 el.btnEmptyOpen.onclick = openFileDialog;
 
+function parseExternalUrl(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || /\s/.test(s)) return null;
+  // Ignore Windows local/UNC paths and file:// URLs
+  if (/^[a-zA-Z]:[\\/]/.test(s) || s.startsWith('\\\\') || /^file:\/\//i.test(s)) return null;
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : null;
+    } catch {
+      return null;
+    }
+  }
+  if (/^www\.[^\s.]+\.[^\s]+/i.test(s)) {
+    try {
+      return new URL(`https://${s}`).href;
+    } catch {
+      return null;
+    }
+  }
+  // Bare domain like google.com or github.com/owner/repo (skip local document extensions)
+  if (/^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?(\/.*)?$/.test(s)) {
+    if (/\.(pdf|docx?|rtf|txt)$/i.test(s) && !s.includes('/')) return null;
+    try {
+      return new URL(`https://${s}`).href;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+el.btnToggleVtabs?.addEventListener('click', toggleVerticalTabs);
+el.btnToggleVtabsMenu?.addEventListener('click', toggleVerticalTabs);
+el.btnVtabsHorizontal?.addEventListener('click', toggleVerticalTabs);
+
+if (el.vtabsResizer && el.verticalTabsPane) {
+  let resizingVtabs = false;
+  el.vtabsResizer.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    resizingVtabs = true;
+    el.vtabsResizer.classList.add('is-resizing');
+    el.vtabsResizer.setPointerCapture(e.pointerId);
+  });
+  el.vtabsResizer.addEventListener('pointermove', (e) => {
+    if (!resizingVtabs) return;
+    const w = Math.max(160, Math.min(400, Math.round(e.clientX)));
+    state.verticalTabsWidth = w;
+    el.verticalTabsPane.style.width = `${w}px`;
+  });
+  const stopVtabsResize = () => {
+    if (!resizingVtabs) return;
+    resizingVtabs = false;
+    el.vtabsResizer.classList.remove('is-resizing');
+    saveConfig();
+  };
+  el.vtabsResizer.addEventListener('pointerup', stopVtabsResize);
+  el.vtabsResizer.addEventListener('pointercancel', stopVtabsResize);
+}
+
 el.addressInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const val = el.addressInput.value.trim();
-    if (val) openPdfPath(val);
+    if (val) {
+      const externalUrl = parseExternalUrl(val);
+      if (externalUrl) {
+        window.api.openExternalUrl(externalUrl);
+        const tab = getActiveTab();
+        el.addressInput.value = tab ? tab.path : '';
+        showToast('Opened link in default browser');
+      } else {
+        openPdfPath(val);
+      }
+    }
     el.addressInput.blur();
   }
 });
@@ -5002,6 +5162,10 @@ async function init() {
   if (cfg) {
     if (cfg.theme) state.theme = cfg.theme;
     if (typeof cfg.invertPdf === 'boolean') state.invertPdf = cfg.invertPdf;
+    if (cfg.tabLayout === 'vertical' || cfg.tabLayout === 'horizontal') state.tabLayout = cfg.tabLayout;
+    if (typeof cfg.verticalTabsWidth === 'number' && cfg.verticalTabsWidth >= 160 && cfg.verticalTabsWidth <= 400) {
+      state.verticalTabsWidth = cfg.verticalTabsWidth;
+    }
     if (cfg.penColor) state.penColor = cfg.penColor;
     if (cfg.penWidth) state.penWidth = cfg.penWidth;
     if (cfg.hlColor) state.hlColor = cfg.hlColor;
@@ -5028,6 +5192,7 @@ async function init() {
   }
 
   applyTheme();
+  applyTabLayout();
   renderPalettes();
   applyReminderSchedule();
   setTool('scroll', { silent: true });

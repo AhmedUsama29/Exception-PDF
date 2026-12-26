@@ -10,10 +10,14 @@
   <div id="app">
     <!-- Titlebar / Tab Strip -->
     <header id="tab-strip">
+      <button id="btn-toggle-vtabs" class="icon-btn vtabs-toggle-btn" title="Turn on vertical tabs" aria-label="Toggle vertical tabs">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M2.5 2.5A1.5 1.5 0 0 0 1 4v8a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 15 12V4a1.5 1.5 0 0 0-1.5-1.5h-11ZM2.5 3.5H5.5v9H2.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Zm4 0h7a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5h-7v-9Z"/></svg>
+      </button>
       <div id="tabs-container"></div>
       <button id="btn-new-tab" class="icon-btn tab-add-btn" title="Open PDF (Ctrl+O)">
         <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z"/></svg>
       </button>
+      <div id="vtabs-window-title" class="vtabs-window-title hidden">Exception PDF</div>
       <div class="tab-drag-spacer"></div>
       <div id="window-controls">
         <button id="win-min" class="win-btn" title="Minimize">
@@ -38,7 +42,7 @@
         <span class="address-lock-icon" title="Local PDF file">
           <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M4 1.5A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V6.21a1.5 1.5 0 0 0-.44-1.06L9.85 1.94A1.5 1.5 0 0 0 8.79 1.5H4Zm5 1.44L12.06 6H9V2.94ZM4 2.5h4V6a1 1 0 0 0 1 1h3.5v6a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5Z"/></svg>
         </span>
-        <input id="address-input" type="text" placeholder="Open a PDF or paste a local file path and press Enter..." spellcheck="false" />
+        <input id="address-input" type="text" placeholder="Open a PDF, paste a file path, or type a URL to open in browser..." spellcheck="false" />
         <button id="btn-reveal-file" class="addr-action-btn" title="Show in Explorer">
           <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M1.5 3.5A1.5 1.5 0 0 1 3 2h2.79c.4 0 .78.16 1.06.44l.9.9H13A1.5 1.5 0 0 1 14.5 4.84v7.66A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5v-9Z"/></svg>
         </button>
@@ -300,8 +304,21 @@
       </div>
     </div>
 
-    <!-- Main Workspace (supports Split Screen: PDF + PDF or PDF + Notebook!) -->
+    <!-- Main Workspace (supports Vertical Tabs & Split Screen: PDF + PDF or PDF + Notebook!) -->
     <div id="main-workspace">
+      <!-- Vertical Tabs Sidebar (Edge-style) -->
+      <aside id="vertical-tabs-pane" class="hidden" aria-label="Vertical Tabs">
+        <div class="vtabs-header">
+          <span class="vtabs-header-title">Tabs</span>
+          <button id="btn-vtabs-horizontal" class="icon-btn vtabs-hdr-btn" type="button" title="Turn off vertical tabs (switch to horizontal)">
+            <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M2.5 2.5A1.5 1.5 0 0 0 1 4v8a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 15 12V4a1.5 1.5 0 0 0-1.5-1.5h-11ZM2 4a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 .5.5v2H2V4Zm0 3h12v5a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 2 12V7Z"/></svg>
+          </button>
+        </div>
+        <div id="vtabs-slot"></div>
+        <div id="vtabs-footer"></div>
+      </aside>
+      <div id="vtabs-resizer" class="hidden" title="Drag to resize tabs sidebar"></div>
+
       <!-- Main PDF Viewport -->
       <main id="viewport" class="mode-scroll">
         <div id="empty-state">
@@ -367,6 +384,10 @@
       <button id="btn-save-as" class="more-item" type="button">
         <svg viewBox="0 0 20 20" width="15" height="15"><path fill="currentColor" d="M4.5 3A1.5 1.5 0 0 0 3 4.5v11A1.5 1.5 0 0 0 4.5 17h5.6a.5.5 0 0 0 0-1H4.5a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5H6v3h6V4h1.38c.13 0 .26.05.35.15l2.12 2.12c.1.09.15.22.15.35v3.48a.5.5 0 0 0 1 0V6.62a1.5 1.5 0 0 0-.44-1.06l-2.12-2.12A1.5 1.5 0 0 0 13.38 3H4.5Zm10.5 8.5a.5.5 0 0 0-1 0V14h-2.5a.5.5 0 0 0 0 1H14v2.5a.5.5 0 0 0 1 0V15h2.5a.5.5 0 0 0 0-1H15v-2.5Z"/></svg>
         <span>Save As…</span>
+      </button>
+      <button id="btn-toggle-vtabs-menu" class="more-item" type="button">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path fill="currentColor" d="M2.5 2.5A1.5 1.5 0 0 0 1 4v8a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 15 12V4a1.5 1.5 0 0 0-1.5-1.5h-11ZM2.5 3.5H5.5v9H2.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Zm4 0h7a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5h-7v-9Z"/></svg>
+        <span id="vtabs-menu-label">Vertical Tabs</span>
       </button>
       <button id="btn-split" class="more-item" type="button">
         <svg viewBox="0 0 20 20" width="15" height="15"><path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-11Zm1.5-.1a.1.1 0 0 0-.1.1v11a.1.1 0 0 0 .1.1h4.8V4.4H4.5Zm6.2 0v11.2h4.8a.1.1 0 0 0 .1-.1v-11a.1.1 0 0 0-.1-.1h-4.8Z"/></svg>
