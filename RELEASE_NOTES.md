@@ -1,12 +1,10 @@
-## Exception PDF v1.0.11 — Windows & Android
+## Exception PDF v1.0.12 — Windows & Android
 
-### Improvements & Bug Fixes
-- **Tab-Switch Scroll Fix** (Windows): fixed a race condition that could reset a PDF tab back to **Slide 1** when switching back from a short **Notebook** tab (`isRenderingTab` guard, pre-`await` scroll snapshot, and momentum stop on tab switch).
-- **Reliable Session Restore (`Keep in Session`)** (Windows):
-  - Previous tabs only reopen when you explicitly choose **`Keep in Session`** on exit.
-  - Kept session tabs are now properly restored **even when launching the app by double-clicking a new PDF** from File Explorer.
-- **Default Periodic Reminder** (Windows): enabled **by default** every **5 minutes** with the message **`صلي على النبي`** (click anywhere on the banner to dismiss, and customize or disable anytime in **`⋮` → Reminder**).
+### What's New
+- **Vertical Tabs (Edge-style)** (Windows): toggle between horizontal and vertical tabs from the top-left tab strip button or **`⋮` → Vertical Tabs**. Includes a resizable sidebar (`160–400px`), active file title in the slim titlebar, full support for **tab groups**, collapse/expand, and vertical drag-and-drop reordering/grouping (saved automatically).
+- **Open Web Links in Default Browser** (Windows): paste or type any URL (`https://...`, `http://...`, `www....`, or a bare domain like `google.com`) into the address bar and press `Enter` to open it directly in your default browser while keeping the current PDF path intact.
+- **Blank New Tab Page** (Windows): clicking **`+`** now opens a real blank **`New Tab`** with an empty, auto-focused address bar and quick options inside to **Import / Open PDF** or start a **Blank / Lined / Grid Notebook**. Choosing a PDF or notebook cleanly replaces the blank tab in place.
 
 ### Downloads
-- **Windows:** users on **`v1.0.10`** will get a one-click **`Update Now`** banner inside the app — or download `ExceptionPDF.zip` below.
+- **Windows:** users on **`v1.0.11`** will get a one-click **`Update Now`** banner inside the app — or download `ExceptionPDF.zip` below.
 - **Android:** download and install `ExceptionPDF-Android.apk` (or tap the in-app **`Download`** banner).
