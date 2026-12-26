@@ -753,6 +753,7 @@ async function openPdfBytes(bytes, name, size) {
     state.tabs.push(tab);
     state.activeTabId = tab.id;
     el.docTitle.textContent = tab.name;
+  setImmersiveMode(false);
     renderTabs();
     await renderPdf();
     if (embedded?.bookmarks?.length) toast(`Loaded ${embedded.bookmarks.length} bookmark(s)`);
@@ -807,10 +808,55 @@ const finishPinch = (e) => {
   el.pagesContainer.style.willChange = '';
   el.pagesContainer.style.transform = '';
   el.pagesContainer.style.transformOrigin = '';
-  applyAnchoredZoom(p.baseZoom * p.scale, p.anchor);
+  const nextZoom = p.baseZoom * p.scale;
+  applyAnchoredZoom(nextZoom, p.anchor);
+  // Auto-hide top & bottom bars when user zooms in for 100% pure full-screen PDF reading!
+  if (p.scale > 1.04) {
+    setImmersiveMode(true);
+  }
 };
 el.viewport.addEventListener('touchend', finishPinch);
 el.viewport.addEventListener('touchcancel', finishPinch);
+
+// Immersive full-screen mode (auto-hides chrome on zoom, single tap anywhere on PDF toggles it!)
+function setImmersiveMode(on) {
+  if (!getTab()) {
+    document.body.classList.remove('immersive-mode');
+    return;
+  }
+  document.body.classList.toggle('immersive-mode', !!on);
+}
+
+let tapTrack = null;
+el.viewport.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1 && state.tool === 'scroll') {
+    const t = e.touches[0];
+    tapTrack = { x: t.clientX, y: t.clientY, ts: Date.now(), target: e.target };
+  } else {
+    tapTrack = null;
+  }
+}, { passive: true });
+
+el.viewport.addEventListener('touchmove', (e) => {
+  if (!tapTrack || e.touches.length !== 1) { tapTrack = null; return; }
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - tapTrack.x, t.clientY - tapTrack.y) > 10) {
+    tapTrack = null;
+  }
+}, { passive: true });
+
+el.viewport.addEventListener('touchend', (e) => {
+  if (!tapTrack || state.tool !== 'scroll') { tapTrack = null; return; }
+  const elapsed = Date.now() - tapTrack.ts;
+  const target = tapTrack.target;
+  tapTrack = null;
+  if (elapsed > 280) return;
+  if (target?.closest?.('button, input, textarea, select, a, .m-text-note, .side-note-toggle, .sheet')) return;
+  if (!getTab()) return;
+  const sel = window.getSelection()?.toString()?.trim();
+  if (sel) return;
+  setImmersiveMode(!document.body.classList.contains('immersive-mode'));
+}, { passive: true });
 
 function checkIncomingAndroidPdf() {
   if (!window.AndroidPdfBridge) return;
@@ -996,7 +1042,7 @@ el.pagePill.onclick = () => {
   if (Number.isFinite(n)) jumpToPage(n);
 };
 el.btnZoomOut.onclick = () => { const t = getTab(); if (t) applyAnchoredZoom(t.zoom - 0.2); };
-el.btnZoomIn.onclick = () => { const t = getTab(); if (t) applyAnchoredZoom(t.zoom + 0.2); };
+el.btnZoomIn.onclick = () => { const t = getTab(); if (t) { applyAnchoredZoom(t.zoom + 0.2); setImmersiveMode(true); } };
 el.btnZoomFit.onclick = async () => { const t = getTab(); if (t) applyAnchoredZoom(await computeFitScale(t)); };
 
 el.btnBookmark.onclick = () => {
