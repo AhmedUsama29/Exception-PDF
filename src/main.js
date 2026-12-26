@@ -266,7 +266,11 @@ function addFreeTextAnnotation(doc, page, textItem, font, embeddedPng) {
 
 async function extractStandardAnnotations(bytesBuffer) {
   try {
-    const doc = await PDFDocument.load(bytesBuffer, { ignoreEncryption: true });
+    // Fast-path (<0.5ms): skip expensive PDFDocument.load on PDFs without any /Annots dictionary
+    const buf = Buffer.isBuffer(bytesBuffer) ? bytesBuffer : Buffer.from(bytesBuffer);
+    if (!buf.includes('/Annots')) return null;
+
+    const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
     const pages = doc.getPages();
     const annotations = {};
     let totalImported = 0;
@@ -459,7 +463,11 @@ function getEmbeddedFileName(dict) {
 
 async function extractEmbeddedAnnotations(bytesBuffer) {
   try {
-    const doc = await PDFDocument.load(bytesBuffer, { ignoreEncryption: true });
+    // Fast-path (<0.5ms): skip PDFDocument.load if legacy embedded JSON marker isn't present
+    const buf = Buffer.isBuffer(bytesBuffer) ? bytesBuffer : Buffer.from(bytesBuffer);
+    if (!buf.includes(EMBEDDED_ANN_NAME)) return null;
+
+    const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
     const names = doc.catalog.lookup(PDFName.of('Names'));
     if (!(names instanceof PDFDict)) return null;
     const embeddedFiles = names.lookup(PDFName.of('EmbeddedFiles'));

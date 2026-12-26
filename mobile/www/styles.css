@@ -60,6 +60,7 @@ html, body {
   border-bottom: 1px solid var(--border);
   transform: translateY(0);
   opacity: 1;
+  will-change: transform, opacity;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
@@ -324,6 +325,7 @@ body.immersive-mode #viewport {
   box-shadow: 0 3px 14px rgba(0, 0, 0, 0.35);
   overflow: hidden;
   flex-shrink: 0;
+  contain: layout style paint;
 }
 
 .pdf-page-wrapper canvas.pdf-canvas {
@@ -488,6 +490,7 @@ body.immersive-mode #viewport {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   z-index: 45;
   opacity: 1;
+  will-change: transform, opacity;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 

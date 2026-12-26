@@ -362,14 +362,16 @@ function drawStroke(ctx, s, w, h) {
   ctx.restore();
 }
 
-function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
-  if (!inkCanvas || !notesLayer) return;
+function redrawPageInk(tab, pageNum, inkCanvas) {
+  if (!inkCanvas || inkCanvas.width <= 0 || inkCanvas.height <= 0) return;
   const ctx = inkCanvas.getContext('2d');
-  if (inkCanvas.width > 0 && inkCanvas.height > 0) {
-    ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
-    const ann = getPageAnn(tab, pageNum);
-    for (const s of ann.strokes) drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
-  }
+  ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  const ann = getPageAnn(tab, pageNum);
+  for (const s of ann.strokes) drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
+}
+
+function redrawPageNotes(tab, pageNum, notesLayer, inkCanvas) {
+  if (!notesLayer) return;
   notesLayer.innerHTML = '';
   const ann = getPageAnn(tab, pageNum);
   ann.texts.forEach((t, idx) => {
@@ -384,7 +386,7 @@ function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
       const val = box.textContent.trim();
       if (!val) {
         ann.texts.splice(idx, 1);
-        redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+        redrawPageNotes(tab, pageNum, notesLayer, inkCanvas);
       } else {
         t.text = val;
       }
@@ -392,6 +394,11 @@ function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
     });
     notesLayer.appendChild(box);
   });
+}
+
+function redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer) {
+  redrawPageInk(tab, pageNum, inkCanvas);
+  redrawPageNotes(tab, pageNum, notesLayer, inkCanvas);
 }
 
 function ensureInkCanvasSized(wrap, inkCanvas) {
@@ -406,6 +413,14 @@ function ensureInkCanvasSized(wrap, inkCanvas) {
 function attachInkEvents(wrap, inkCanvas, notesLayer, tab, pageNum) {
   let active = null;
   let erasing = false;
+  let paintRaf = null;
+  const scheduleInkPaint = () => {
+    if (paintRaf !== null) return;
+    paintRaf = requestAnimationFrame(() => {
+      paintRaf = null;
+      redrawPageInk(tab, pageNum, inkCanvas);
+    });
+  };
 
   const norm = (ev) => {
     const r = inkCanvas.getBoundingClientRect();
@@ -452,7 +467,7 @@ function attachInkEvents(wrap, inkCanvas, notesLayer, tab, pageNum) {
     };
     ann.strokes.push(stroke);
     active = stroke;
-    redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+    scheduleInkPaint();
   });
 
   inkCanvas.addEventListener('pointermove', (e) => {
@@ -468,11 +483,16 @@ function attachInkEvents(wrap, inkCanvas, notesLayer, tab, pageNum) {
     const last = active.points[active.points.length - 1];
     if (!last || (x - last.x) ** 2 + (y - last.y) ** 2 > 0.000004) {
       active.points.push({ x, y });
-      redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+      scheduleInkPaint();
     }
   });
 
   const end = () => {
+    if (paintRaf !== null) {
+      cancelAnimationFrame(paintRaf);
+      paintRaf = null;
+      redrawPageInk(tab, pageNum, inkCanvas);
+    }
     if (active || erasing) saveAnnotations(tab);
     active = null;
     erasing = false;
@@ -487,7 +507,7 @@ function eraseAt(tab, pageNum, nx, ny, inkCanvas, notesLayer) {
   const before = ann.strokes.length;
   ann.strokes = ann.strokes.filter((s) => !(s.points || []).some((p) => (p.x - nx) ** 2 + (p.y - ny) ** 2 <= r2));
   if (ann.strokes.length !== before) {
-    redrawPageOverlay(tab, pageNum, inkCanvas, notesLayer);
+    redrawPageInk(tab, pageNum, inkCanvas);
   }
 }
 
@@ -1258,7 +1278,7 @@ checkIncomingAndroidPdf();
 
 // Lightweight silent update check on Android (opens latest APK download on tap)
 (async function checkMobileUpdate() {
-  const CURRENT_VER = '1.0.13';
+  const CURRENT_VER = '1.0.14';
   const cmp = (a, b) => {
     const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
     const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);

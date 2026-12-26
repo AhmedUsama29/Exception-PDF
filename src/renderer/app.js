@@ -1735,13 +1735,35 @@ async function renderActiveTab({ anchor = null } = {}) {
     }
   };
 
+  const evictFarPcPage = (item) => {
+    if (!item || !item.rendered) return;
+    if (item.activeTask) {
+      try { item.activeTask.cancel(); } catch {}
+      item.activeTask = null;
+    }
+    if (item.pdfCanvas) {
+      item.pdfCanvas.width = 0;
+      item.pdfCanvas.height = 0;
+    }
+    if (item.textLayerEl) {
+      item.textLayerEl.innerHTML = '';
+    }
+    item.rendered = false;
+  };
+
   if (renderMap.size > 0) {
     pcPageObserver = new IntersectionObserver((entries) => {
       if (gen !== renderGeneration) return;
+      const vpH = el.viewport.clientHeight || window.innerHeight;
       for (const entry of entries) {
+        const item = renderMap.get(entry.target);
+        if (!item) continue;
         if (entry.isIntersecting) {
-          const item = renderMap.get(entry.target);
-          if (item) renderPcItem(item);
+          renderPcItem(item);
+        } else if (renderMap.size > 16) {
+          const r = entry.boundingClientRect;
+          const dist = Math.min(Math.abs(r.bottom), Math.abs(r.top - vpH));
+          if (dist > 3400) evictFarPcPage(item);
         }
       }
     }, { root: el.viewport, rootMargin: '1100px 0px' });
@@ -1763,7 +1785,9 @@ function redrawAllOverlayCanvases(tab) {
     const pageKey = w.dataset.pageKey;
     const inkCanvas = w.querySelector('canvas.ink-canvas');
     const textLayer = w.querySelector('.text-layer-annotations');
-    if (inkCanvas && textLayer && pageKey) redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
+    if (inkCanvas && inkCanvas.width > 0 && textLayer && pageKey) {
+      redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
+    }
   });
 }
 

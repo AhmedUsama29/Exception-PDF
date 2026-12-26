@@ -1675,6 +1675,7 @@ body.is-split-mode #vtabs-window-title {
   background: #ffffff;
   box-shadow: var(--page-shadow);
   flex-shrink: 0;
+  contain: layout style paint;
 }
 
 .pdf-page-wrapper canvas.pdf-canvas {
