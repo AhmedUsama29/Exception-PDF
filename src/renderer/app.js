@@ -3202,10 +3202,10 @@ el.viewport.addEventListener('wheel', (e) => {
   }
 }, { passive: false });
 
-// Floating bottom-right zoom pill
-el.fzOut.onclick = () => { const t = getActiveTab(); if (t) applySmoothZoomPreview(t.zoom - 0.15); };
-el.fzIn.onclick = () => { const t = getActiveTab(); if (t) applySmoothZoomPreview(t.zoom + 0.15); };
-el.fzVal.onclick = () => setZoom(1.0, { instant: true });
+// Floating bottom-right zoom pill (controls whichever pane is focused in Split View!)
+el.fzOut.onclick = () => { if (!sendZoomToRightSplit('out')) { const t = getActiveTab(); if (t) applySmoothZoomPreview(t.zoom - 0.15); } };
+el.fzIn.onclick = () => { if (!sendZoomToRightSplit('in')) { const t = getActiveTab(); if (t) applySmoothZoomPreview(t.zoom + 0.15); } };
+el.fzVal.onclick = () => { if (!sendZoomToRightSplit('reset')) setZoom(1.0, { instant: true }); };
 el.floatingZoom.addEventListener('wheel', (e) => {
   e.preventDefault();
   const t = getActiveTab();
@@ -4237,11 +4237,39 @@ window.addEventListener('pointerleave', () => {
 el.btnUndo.onclick = doUndo;
 el.btnRedo.onclick = doRedo;
 
-el.btnZoomOut.onclick = () => { const t = getActiveTab(); if (t) setZoom(t.zoom - 0.15); };
-el.btnZoomIn.onclick = () => { const t = getActiveTab(); if (t) setZoom(t.zoom + 0.15); };
-el.btnFitWidth.onclick = fitWidth;
-el.btnFitPage.onclick = fitPage;
-el.btnZoomReset.onclick = () => setZoom(1.0);
+let activeSplitSide = 'left'; // 'left' | 'right'
+
+function isRightSplitTarget() {
+  return !IS_SPLIT_MODE
+    && activeSplitSide === 'right'
+    && el.splitPane
+    && !el.splitPane.classList.contains('hidden')
+    && !!el.splitFrame?.contentWindow;
+}
+
+function sendZoomToRightSplit(action, val) {
+  if (!isRightSplitTarget()) return false;
+  el.splitFrame.contentWindow.postMessage({ type: 'split-zoom-cmd', action, val }, '*');
+  return true;
+}
+
+el.viewport?.addEventListener('pointerdown', () => {
+  if (!IS_SPLIT_MODE && activeSplitSide !== 'left') {
+    activeSplitSide = 'left';
+    const t = getActiveTab();
+    if (t) {
+      const pct = `${Math.round(t.zoom * 100)}%`;
+      el.zoomInput.value = pct;
+      el.fzVal.textContent = pct;
+    }
+  }
+}, true);
+
+el.btnZoomOut.onclick = () => { if (!sendZoomToRightSplit('out')) { const t = getActiveTab(); if (t) setZoom(t.zoom - 0.15); } };
+el.btnZoomIn.onclick = () => { if (!sendZoomToRightSplit('in')) { const t = getActiveTab(); if (t) setZoom(t.zoom + 0.15); } };
+el.btnFitWidth.onclick = () => { if (!sendZoomToRightSplit('fit-width')) fitWidth(); };
+el.btnFitPage.onclick = () => { if (!sendZoomToRightSplit('fit-page')) fitPage(); };
+el.btnZoomReset.onclick = () => { if (!sendZoomToRightSplit('reset')) setZoom(1.0); };
 el.zoomInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const val = parseFloat(el.zoomInput.value.replace('%', ''));
@@ -5349,6 +5377,13 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
       const st = el.splitPane?.querySelector('.split-title');
       if (st) st.textContent = msg.name || 'Split View';
       splitToTabsBtn?.classList.toggle('hidden', !msg.name);
+    } else if (msg.type === 'split-focused' || msg.type === 'split-zoom-changed') {
+      if (msg.type === 'split-focused') activeSplitSide = 'right';
+      if ((msg.type === 'split-focused' || activeSplitSide === 'right') && typeof msg.zoom === 'number') {
+        const pct = `${Math.round(msg.zoom * 100)}%`;
+        el.zoomInput.value = pct;
+        el.fzVal.textContent = pct;
+      }
     } else if (msg.type === 'split-return-tab') {
       if (msg.path) {
         const existing = state.tabs.find((t) => t.path && t.path.toLowerCase() === msg.path.toLowerCase());
@@ -5924,10 +5959,32 @@ async function init() {
   setTimeout(() => checkForAppUpdates({ manual: false }), 2500);
 
   if (IS_SPLIT_MODE) {
+    // Tell main window when the user focuses or zooms inside the right split pane
+    document.addEventListener('pointerdown', () => {
+      if (window.parent !== window) {
+        const t = getActiveTab();
+        window.parent.postMessage({ type: 'split-focused', zoom: t?.zoom || 1.0 }, '*');
+      }
+    }, true);
+
     // Embedded split-screen pane: listen for commands from the main window instead of restoring all tabs!
     window.addEventListener('message', async (ev) => {
       const msg = ev.data;
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'split-zoom-cmd') {
+        const t = getActiveTab();
+        if (!t) return;
+        if (msg.action === 'in') await setZoom(t.zoom + 0.15);
+        else if (msg.action === 'out') await setZoom(t.zoom - 0.15);
+        else if (msg.action === 'reset') await setZoom(1.0);
+        else if (msg.action === 'set' && typeof msg.val === 'number') await setZoom(msg.val);
+        else if (msg.action === 'fit-width') await fitWidth();
+        else if (msg.action === 'fit-page') await fitPage();
+        if (window.parent !== window) {
+          window.parent.postMessage({ type: 'split-zoom-changed', zoom: t.zoom }, '*');
+        }
+        return;
+      }
       if (msg.type === 'split-open-pdf' && msg.path) {
         const opened = await openPdfPath(msg.path, { zoom: msg.zoom || 1.15, activate: true });
         if (opened && msg.annotations) {
