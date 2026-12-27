@@ -1,0 +1,394 @@
+// ===== Lightweight Floating Casio-style Scientific Calculator =====
+// Zero dependencies, lazy DOM build (0 RAM / 0 CPU while closed)
+
+(function () {
+  if (new URLSearchParams(window.location.search).get('split') === '1') return;
+  const triggerBtn = document.getElementById('btn-calc');
+  if (!triggerBtn) return;
+
+  let panel = null;
+  let state = {
+    open: false,
+    expr: '',
+    result: '0',
+    lastAns: 0,
+    memory: 0,
+    angleMode: 'DEG', // 'DEG' | 'RAD'
+    shift: false,
+    showFrac: false,
+    mode: 'COMP', // 'COMP' | 'BASE'
+    history: [],
+    showHistory: false
+  };
+
+  function factorial(n) {
+    if (!Number.isFinite(n) || n < 0) return NaN;
+    if (n > 170) return Infinity;
+    if (Math.floor(n) !== n) return NaN;
+    let r = 1;
+    for (let i = 2; i <= n; i++) r *= i;
+    return r;
+  }
+
+  function toFraction(value, maxDenom = 10000) {
+    if (!Number.isFinite(value) || Number.isInteger(value)) return null;
+    const sign = value < 0 ? -1 : 1;
+    const x = Math.abs(value);
+    let h1 = 1, h2 = 0, k1 = 0, k2 = 1;
+    let b = x;
+    for (let i = 0; i < 20; i++) {
+      const a = Math.floor(b);
+      let aux = h1; h1 = a * h1 + h2; h2 = aux;
+      aux = k1; k1 = a * k1 + k2; k2 = aux;
+      if (k1 > maxDenom) return null;
+      const frac = b - a;
+      if (frac < 1e-10) break;
+      b = 1 / frac;
+      if (Math.abs(x - h1 / k1) < 1e-9) break;
+    }
+    if (k1 <= 1 || Math.abs(x - h1 / k1) > 1e-8) return null;
+    return `${sign < 0 ? '−' : ''}${h1}/${k1}`;
+  }
+
+  function formatNumber(val) {
+    if (typeof val !== 'number' || Number.isNaN(val)) return 'Math ERROR';
+    if (!Number.isFinite(val)) return val > 0 ? 'Infinity' : '-Infinity';
+    if (Math.abs(val) < 1e-12) return '0';
+    if (state.showFrac) {
+      const f = toFraction(val);
+      if (f) return f;
+    }
+    if (Math.abs(val) >= 1e12 || (Math.abs(val) > 0 && Math.abs(val) < 1e-8)) {
+      return val.toExponential(6).replace(/\.?0+e/, 'e');
+    }
+    return String(Number(val.toPrecision(12)));
+  }
+
+  function safeEvaluate(rawExpr) {
+    if (!rawExpr || !rawExpr.trim()) return 0;
+    let s = rawExpr
+      .replace(/×/g, '*')
+      .replace(/÷/g, '/')
+      .replace(/−/g, '-')
+      .replace(/π/g, '(Math.PI)')
+      .replace(/\bAns\b/g, `(${Number(state.lastAns) || 0})`)
+      .replace(/\be\b/g, '(Math.E)')
+      .replace(/(\d+(?:\.\d+)?)!/g, 'fact($1)')
+      .replace(/%/g, '/100')
+      .replace(/√\(/g, 'sqrt(')
+      .replace(/∛\(/g, 'cbrt(')
+      .replace(/\^/g, '**');
+
+    // Implicit multiplication like 2(3), )2, 2sin(, 2π
+    s = s
+      .replace(/(\d)\s*(?=[a-zA-Z(])/g, '$1*')
+      .replace(/\)\s*(?=\d|\(|[a-zA-Z])/g, ')*');
+
+    // Strict allowlist check before Function execution
+    const cleaned = s.replace(/\b(Math\.(PI|E)|sin|cos|tan|asin|acos|atan|log|ln|sqrt|cbrt|exp|abs|fact|pow)\b/g, '');
+    if (!/^[0-9+\-*/().,\s]*$/.test(cleaned)) {
+      throw new Error('Syntax ERROR');
+    }
+
+    const toRad = (v) => state.angleMode === 'DEG' ? (v * Math.PI) / 180 : v;
+    const fromRad = (v) => state.angleMode === 'DEG' ? (v * 180) / Math.PI : v;
+
+    const env = {
+      sin: (v) => Math.sin(toRad(v)),
+      cos: (v) => Math.cos(toRad(v)),
+      tan: (v) => {
+        const r = toRad(v);
+        if (Math.abs(Math.cos(r)) < 1e-12) return NaN;
+        return Math.tan(r);
+      },
+      asin: (v) => fromRad(Math.asin(v)),
+      acos: (v) => fromRad(Math.acos(v)),
+      atan: (v) => fromRad(Math.atan(v)),
+      log: (v) => Math.log10(v),
+      ln: (v) => Math.log(v),
+      sqrt: (v) => Math.sqrt(v),
+      cbrt: (v) => Math.cbrt(v),
+      exp: (v) => Math.exp(v),
+      abs: (v) => Math.abs(v),
+      fact: (v) => factorial(v),
+      pow: (a, b) => Math.pow(a, b)
+    };
+
+    const fn = new Function(...Object.keys(env), 'Math', `"use strict"; return (${s});`);
+    const out = fn(...Object.values(env), Math);
+    if (typeof out !== 'number' || Number.isNaN(out)) throw new Error('Math ERROR');
+    return out;
+  }
+
+  function buildPanel() {
+    panel = document.createElement('div');
+    panel.id = 'casio-calc';
+    panel.className = 'casio-calc hidden';
+    panel.tabIndex = -1;
+    panel.innerHTML = `
+      <div class="casio-hdr" id="casio-drag-hdr">
+        <div class="casio-brand">
+          <span class="casio-logo">CASIO</span>
+          <span class="casio-model">fx-991EX</span>
+        </div>
+        <div class="casio-hdr-actions">
+          <button type="button" class="casio-mini-btn" id="casio-mode-btn" title="Switch Scientific / Base Converter">COMP</button>
+          <button type="button" class="casio-mini-btn" id="casio-hist-btn" title="History">H</button>
+          <button type="button" class="casio-mini-btn" id="casio-copy-btn" title="Copy result">Copy</button>
+          <button type="button" class="casio-mini-btn casio-close" id="casio-close-btn" title="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="casio-screen">
+        <div class="casio-indicators">
+          <span id="casio-ind-shift" class="casio-ind">S</span>
+          <span id="casio-ind-mem" class="casio-ind">M</span>
+          <span id="casio-ind-angle" class="casio-ind on">DEG</span>
+          <span id="casio-ind-frac" class="casio-ind">S⇔D</span>
+        </div>
+        <div id="casio-expr" class="casio-expr" dir="ltr"></div>
+        <div id="casio-res" class="casio-res" dir="ltr">0</div>
+      </div>
+
+      <div id="casio-history-panel" class="casio-history hidden"></div>
+
+      <div id="casio-comp-body" class="casio-body">
+        <div class="casio-grid-fn">
+          <button class="ck ck-shift" data-act="shift">SHIFT</button>
+          <button class="ck ck-fn" data-act="angle">DEG/RAD</button>
+          <button class="ck ck-fn" data-act="sd">S⇔D</button>
+          <button class="ck ck-fn" data-act="mem-plus">M+</button>
+          <button class="ck ck-fn" data-act="mem-recall">MR</button>
+          <button class="ck ck-fn" data-act="mem-clear">MC</button>
+
+          <button class="ck ck-fn" data-shift="√(" data-fn="∛(">√ / ∛</button>
+          <button class="ck ck-fn" data-shift="^2" data-fn="^3">x² / x³</button>
+          <button class="ck ck-fn" data-ins="^">xʸ</button>
+          <button class="ck ck-fn" data-shift="log(" data-fn="10^">log</button>
+          <button class="ck ck-fn" data-shift="ln(" data-fn="exp(">ln</button>
+          <button class="ck ck-fn" data-ins="^(-1)">x⁻¹</button>
+
+          <button class="ck ck-fn" data-shift="sin(" data-fn="asin(">sin</button>
+          <button class="ck ck-fn" data-shift="cos(" data-fn="acos(">cos</button>
+          <button class="ck ck-fn" data-shift="tan(" data-fn="atan(">tan</button>
+          <button class="ck ck-fn" data-ins="(">(</button>
+          <button class="ck ck-fn" data-ins=")">)</button>
+          <button class="ck ck-fn" data-ins="!">n!</button>
+        </div>
+
+        <div class="casio-grid-num">
+          <button class="ck ck-num" data-ins="7">7</button>
+          <button class="ck ck-num" data-ins="8">8</button>
+          <button class="ck ck-num" data-ins="9">9</button>
+          <button class="ck ck-del" data-act="del">DEL</button>
+          <button class="ck ck-ac" data-act="ac">AC</button>
+
+          <button class="ck ck-num" data-ins="4">4</button>
+          <button class="ck ck-num" data-ins="5">5</button>
+          <button class="ck ck-num" data-ins="6">6</button>
+          <button class="ck ck-op" data-ins="×">×</button>
+          <button class="ck ck-op" data-ins="÷">÷</button>
+
+          <button class="ck ck-num" data-ins="1">1</button>
+          <button class="ck ck-num" data-ins="2">2</button>
+          <button class="ck ck-num" data-ins="3">3</button>
+          <button class="ck ck-op" data-ins="+">+</button>
+          <button class="ck ck-op" data-ins="−">−</button>
+
+          <button class="ck ck-num" data-ins="0">0</button>
+          <button class="ck ck-num" data-ins=".">.</button>
+          <button class="ck ck-fn" data-shift="×10^" data-fn="π">×10ˣ/π</button>
+          <button class="ck ck-fn" data-ins="Ans">Ans</button>
+          <button class="ck ck-eq" data-act="eq">=</button>
+        </div>
+      </div>
+
+      <div id="casio-base-body" class="casio-base-body hidden">
+        <label class="casio-base-row"><span>DEC</span><input id="casio-b-dec" type="text" placeholder="0" /></label>
+        <label class="casio-base-row"><span>HEX</span><input id="casio-b-hex" type="text" placeholder="0" /></label>
+        <label class="casio-base-row"><span>BIN</span><input id="casio-b-bin" type="text" placeholder="0" /></label>
+        <label class="casio-base-row"><span>OCT</span><input id="casio-b-oct" type="text" placeholder="0" /></label>
+      </div>
+    `;
+    document.body.appendChild(panel);
+    wireEvents();
+  }
+
+  function updateDisplay() {
+    if (!panel) return;
+    panel.querySelector('#casio-expr').textContent = state.expr || '';
+    panel.querySelector('#casio-res').textContent = state.result;
+    panel.querySelector('#casio-ind-shift').classList.toggle('on', state.shift);
+    panel.querySelector('#casio-ind-mem').classList.toggle('on', state.memory !== 0);
+    const angEl = panel.querySelector('#casio-ind-angle');
+    angEl.textContent = state.angleMode;
+    angEl.classList.add('on');
+    panel.querySelector('#casio-ind-frac').classList.toggle('on', state.showFrac);
+    panel.querySelector('#casio-mode-btn').textContent = state.mode;
+    panel.querySelector('#casio-comp-body').classList.toggle('hidden', state.mode !== 'COMP');
+    panel.querySelector('#casio-base-body').classList.toggle('hidden', state.mode !== 'BASE');
+    panel.querySelector('#casio-history-panel').classList.toggle('hidden', !state.showHistory);
+  }
+
+  function renderHistory() {
+    const box = panel.querySelector('#casio-history-panel');
+    if (!state.history.length) {
+      box.innerHTML = '<div class="casio-hist-empty">No history yet</div>';
+      return;
+    }
+    box.innerHTML = '';
+    for (const h of state.history) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'casio-hist-row';
+      row.innerHTML = `<span>${h.expr}</span><strong>= ${h.res}</strong>`;
+      row.onclick = () => {
+        state.expr = h.expr;
+        state.result = h.res;
+        state.showHistory = false;
+        updateDisplay();
+      };
+      box.appendChild(row);
+    }
+  }
+
+  function evaluateNow() {
+    try {
+      const val = safeEvaluate(state.expr);
+      state.lastAns = val;
+      state.result = formatNumber(val);
+      state.history.unshift({ expr: state.expr, res: state.result });
+      if (state.history.length > 12) state.history.pop();
+    } catch (err) {
+      state.result = err.message || 'Syntax ERROR';
+    }
+    state.shift = false;
+    updateDisplay();
+  }
+
+  function wireEvents() {
+    panel.querySelector('#casio-close-btn').onclick = () => setOpen(false);
+    panel.querySelector('#casio-copy-btn').onclick = () => {
+      window.api?.copyText?.(state.result);
+    };
+    panel.querySelector('#casio-hist-btn').onclick = () => {
+      state.showHistory = !state.showHistory;
+      if (state.showHistory) renderHistory();
+      updateDisplay();
+    };
+    panel.querySelector('#casio-mode-btn').onclick = () => {
+      state.mode = state.mode === 'COMP' ? 'BASE' : 'COMP';
+      state.showHistory = false;
+      updateDisplay();
+    };
+
+    panel.querySelectorAll('.ck').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.act;
+        if (act === 'shift') { state.shift = !state.shift; updateDisplay(); return; }
+        if (act === 'angle') { state.angleMode = state.angleMode === 'DEG' ? 'RAD' : 'DEG'; updateDisplay(); return; }
+        if (act === 'sd') {
+          state.showFrac = !state.showFrac;
+          if (Number.isFinite(state.lastAns)) state.result = formatNumber(state.lastAns);
+          updateDisplay();
+          return;
+        }
+        if (act === 'mem-plus') { state.memory += Number(state.lastAns) || 0; updateDisplay(); return; }
+        if (act === 'mem-recall') { state.expr += String(state.memory); updateDisplay(); return; }
+        if (act === 'mem-clear') { state.memory = 0; updateDisplay(); return; }
+        if (act === 'del') { state.expr = state.expr.slice(0, -1); updateDisplay(); return; }
+        if (act === 'ac') { state.expr = ''; state.result = '0'; state.shift = false; updateDisplay(); return; }
+        if (act === 'eq') { evaluateNow(); return; }
+
+        if (btn.dataset.shift && btn.dataset.fn) {
+          state.expr += state.shift ? btn.dataset.fn : btn.dataset.shift;
+          state.shift = false;
+          updateDisplay();
+          return;
+        }
+        if (btn.dataset.ins) {
+          state.expr += btn.dataset.ins;
+          state.shift = false;
+          updateDisplay();
+        }
+      });
+    });
+
+    // Base converter (DEC / HEX / BIN / OCT)
+    const inputs = {
+      dec: [panel.querySelector('#casio-b-dec'), 10],
+      hex: [panel.querySelector('#casio-b-hex'), 16],
+      bin: [panel.querySelector('#casio-b-bin'), 2],
+      oct: [panel.querySelector('#casio-b-oct'), 8]
+    };
+    Object.entries(inputs).forEach(([k, [inp, radix]]) => {
+      inp.addEventListener('input', () => {
+        const clean = inp.value.trim();
+        if (!clean) {
+          Object.values(inputs).forEach(([el]) => { el.value = ''; });
+          return;
+        }
+        const n = parseInt(clean, radix);
+        if (!Number.isFinite(n)) return;
+        if (k !== 'dec') inputs.dec[0].value = n.toString(10);
+        if (k !== 'hex') inputs.hex[0].value = n.toString(16).toUpperCase();
+        if (k !== 'bin') inputs.bin[0].value = n.toString(2);
+        if (k !== 'oct') inputs.oct[0].value = n.toString(8);
+      });
+    });
+
+    // Keyboard input while calculator is focused
+    panel.addEventListener('keydown', (e) => {
+      if (state.mode === 'BASE') {
+        if (e.key === 'Escape') setOpen(false);
+        return;
+      }
+      if (e.key === 'Escape') { setOpen(false); return; }
+      if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); evaluateNow(); return; }
+      if (e.key === 'Backspace') { e.preventDefault(); state.expr = state.expr.slice(0, -1); updateDisplay(); return; }
+      if (/^[0-9+\-*/().^%]$/.test(e.key)) {
+        e.preventDefault();
+        state.expr += e.key === '*' ? '×' : e.key === '/' ? '÷' : e.key;
+        updateDisplay();
+      }
+    });
+
+    // Draggable header
+    const hdr = panel.querySelector('#casio-drag-hdr');
+    let drag = null;
+    hdr.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      const r = panel.getBoundingClientRect();
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      hdr.setPointerCapture(e.pointerId);
+    });
+    hdr.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const x = Math.max(4, Math.min(window.innerWidth - panel.offsetWidth - 4, e.clientX - drag.dx));
+      const y = Math.max(4, Math.min(window.innerHeight - panel.offsetHeight - 4, e.clientY - drag.dy));
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
+      panel.style.right = 'auto';
+    });
+    const stopDrag = () => { drag = null; };
+    hdr.addEventListener('pointerup', stopDrag);
+    hdr.addEventListener('pointercancel', stopDrag);
+  }
+
+  function setOpen(open) {
+    if (open && !panel) buildPanel();
+    state.open = open;
+    triggerBtn.classList.toggle('active', open);
+    if (!panel) return;
+    panel.classList.toggle('hidden', !open);
+    if (open) {
+      updateDisplay();
+      panel.focus();
+    }
+  }
+
+  triggerBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(!state.open);
+  });
+})();
