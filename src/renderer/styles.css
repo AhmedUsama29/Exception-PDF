@@ -2930,6 +2930,36 @@ body.is-split-mode .tab-drag-spacer {
 }
 
 /* Drag-over overlay */
+/* Live Ctrl+Drag Brush Resize HUD */
+.brush-resize-hud {
+  position: fixed;
+  pointer-events: none;
+  z-index: 95;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.brush-resize-circle {
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  background: rgba(37, 99, 235, 0.22);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+.brush-resize-label {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.88);
+  color: #f4f4f5;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: Consolas, monospace;
+  white-space: nowrap;
+}
+
 #viewport.drag-over::after {
   content: "Drop PDF to open";
   position: fixed;

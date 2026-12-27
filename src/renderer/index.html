@@ -145,9 +145,12 @@
           <span class="tb-label">Snip</span>
         </button>
 
-        <button id="tool-laser" class="tb-btn tool-btn laser-btn" data-tool="laser" title="Laser Pointer (fades automatically, never edits PDF)" aria-label="Laser Pointer">
-          <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="3.4" fill="#ef4444"/><circle cx="10" cy="10" r="6.2" fill="none" stroke="#ef4444" stroke-opacity="0.5" stroke-width="1.6"/><circle cx="10" cy="10" r="1.3" fill="#ffffff"/></svg>
-        </button>
+        <div class="tool-split">
+          <button id="tool-laser" class="tb-btn tool-btn laser-btn" data-tool="laser" title="Laser Pointer (fades automatically, never edits PDF)" aria-label="Laser Pointer">
+            <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="3.4" fill="#ef4444"/><circle cx="10" cy="10" r="6.2" fill="none" stroke="#ef4444" stroke-opacity="0.5" stroke-width="1.6"/><circle cx="10" cy="10" r="1.3" fill="#ffffff"/></svg>
+          </button>
+          <button id="btn-laser-options" class="tb-btn tb-caret" title="Laser size">▾</button>
+        </div>
 
         <div class="tool-split">
           <button id="btn-add-note-page" class="tb-btn" title="Add blank note page after current slide (N)">
@@ -227,6 +230,11 @@
     <div id="popover-eraser" class="tool-popover hidden">
       <div class="pop-label">Eraser Size <span id="eraser-size-val">18px</span></div>
       <input type="range" id="eraser-size" min="6" max="56" step="1" value="18" />
+    </div>
+
+    <div id="popover-laser" class="tool-popover hidden">
+      <div class="pop-label">Laser Size <span id="laser-size-val">15px</span></div>
+      <input type="range" id="laser-size" min="6" max="36" step="1" value="15" />
     </div>
 
     <div id="popover-text" class="tool-popover hidden">
@@ -406,6 +414,12 @@
 
     <!-- Live Eraser Cursor Preview -->
     <div id="eraser-cursor" class="hidden"></div>
+
+    <!-- Live Ctrl+Drag Tool Size Preview -->
+    <div id="brush-resize-hud" class="brush-resize-hud hidden">
+      <div id="brush-resize-circle" class="brush-resize-circle"></div>
+      <span id="brush-resize-label" class="brush-resize-label">2.5px</span>
+    </div>
 
     <!-- Single-layer Red Laser Pointer Overlay (zero extra canvases per page!) -->
     <canvas id="laser-overlay" class="hidden"></canvas>

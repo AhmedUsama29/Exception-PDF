@@ -96,6 +96,7 @@ const state = {
   hlOpacity: 0.48,
   eraserColor: '#ef4444',
   eraserSize: 18,
+  laserSize: 15,
   textColor: '#111827',
   textSize: 16,
   noteTemplate: 'blank',
@@ -246,10 +247,17 @@ const el = {
   btnPenOptions: document.getElementById('btn-pen-options'),
   btnHlOptions: document.getElementById('btn-hl-options'),
   btnEraserOptions: document.getElementById('btn-eraser-options'),
+  btnLaserOptions: document.getElementById('btn-laser-options'),
   btnTextOptions: document.getElementById('btn-text-options'),
   popoverPen: document.getElementById('popover-pen'),
   popoverHl: document.getElementById('popover-hl'),
   popoverEraser: document.getElementById('popover-eraser'),
+  popoverLaser: document.getElementById('popover-laser'),
+  laserSize: document.getElementById('laser-size'),
+  laserSizeVal: document.getElementById('laser-size-val'),
+  brushResizeHud: document.getElementById('brush-resize-hud'),
+  brushResizeCircle: document.getElementById('brush-resize-circle'),
+  brushResizeLabel: document.getElementById('brush-resize-label'),
   popoverText: document.getElementById('popover-text'),
   penColors: document.getElementById('pen-colors'),
   hlColors: document.getElementById('hl-colors'),
@@ -437,6 +445,7 @@ async function saveConfig({ restoreSession = false } = {}) {
     hlOpacity: state.hlOpacity,
     eraserColor: state.eraserColor,
     eraserSize: state.eraserSize,
+    laserSize: state.laserSize,
     textColor: state.textColor,
     textSize: state.textSize,
     shortcuts: state.shortcuts,
@@ -593,6 +602,7 @@ function closePopovers() {
   el.popoverPen.classList.add('hidden');
   el.popoverHl.classList.add('hidden');
   el.popoverEraser.classList.add('hidden');
+  el.popoverLaser?.classList.add('hidden');
   el.popoverText.classList.add('hidden');
   el.popoverNote.classList.add('hidden');
   el.popoverNewTab.classList.add('hidden');
@@ -676,8 +686,14 @@ function renderPalettes() {
     el.hlOpacityVal.textContent = `${Math.round(state.hlOpacity * 100)}%`;
   }
   updateHlCursor();
-  el.eraserSize.value = state.eraserSize;
-  el.eraserSizeVal.textContent = `${state.eraserSize}px`;
+  if (el.eraserSize) {
+    el.eraserSize.value = state.eraserSize;
+    el.eraserSizeVal.textContent = `${state.eraserSize}px`;
+  }
+  if (el.laserSize) {
+    el.laserSize.value = state.laserSize;
+    el.laserSizeVal.textContent = `${state.laserSize}px`;
+  }
   el.textSize.value = state.textSize;
   el.textSizeVal.textContent = `${state.textSize}px`;
   updateEraserCursorStyle();
@@ -3777,6 +3793,9 @@ function drawLaserFrame() {
   const now = performance.now();
   laserTrail = laserTrail.filter((p) => now - p.t < LASER_FADE_MS);
 
+  const ls = Math.max(6, Math.min(36, state.laserSize || 15));
+  const trailScale = ls / 15;
+
   // Draw glowing red laser trail segments with smooth fade-out
   if (laserTrail.length > 1) {
     ctx.save();
@@ -3790,14 +3809,14 @@ function drawLaserFrame() {
       const alpha = life * life;
       // Outer red glow
       ctx.strokeStyle = `rgba(239, 68, 68, ${(alpha * 0.45).toFixed(3)})`;
-      ctx.lineWidth = 4 + life * 8;
+      ctx.lineWidth = (4 + life * 8) * trailScale;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       // Inner hot red/white core
       ctx.strokeStyle = `rgba(255, 220, 220, ${(alpha * 0.95).toFixed(3)})`;
-      ctx.lineWidth = 1.5 + life * 2.5;
+      ctx.lineWidth = (1.5 + life * 2.5) * trailScale;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -3809,14 +3828,14 @@ function drawLaserFrame() {
   // Draw live glowing red dot cursor
   if (laserCursor) {
     ctx.save();
-    const grad = ctx.createRadialGradient(laserCursor.x, laserCursor.y, 1, laserCursor.x, laserCursor.y, 15);
+    const grad = ctx.createRadialGradient(laserCursor.x, laserCursor.y, 1, laserCursor.x, laserCursor.y, ls);
     grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
     grad.addColorStop(0.28, 'rgba(239, 68, 68, 0.95)');
     grad.addColorStop(0.6, 'rgba(239, 68, 68, 0.35)');
     grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(laserCursor.x, laserCursor.y, 15, 0, Math.PI * 2);
+    ctx.arc(laserCursor.x, laserCursor.y, ls, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -3833,7 +3852,9 @@ function scheduleLaserFrame() {
 
 window.addEventListener('resize', () => { if (state.tool === 'laser') resizeLaserCanvas(); });
 el.viewport.addEventListener('pointerdown', (e) => {
-  if (state.tool !== 'laser' || e.button !== 0) return;
+  if (state.tool !== 'laser' || e.button !== 0 || e.ctrlKey) return;
+  // Let drags in the outer margins scroll smoothly instead of drawing laser trails!
+  if (!e.target.closest('.pdf-page-wrapper')) return;
   e.stopPropagation();
   e.preventDefault();
   resizeLaserCanvas();
@@ -3960,6 +3981,84 @@ el.btnEraserOptions.onclick = (e) => {
     el.popoverEraser.classList.remove('hidden');
   }
 };
+el.btnLaserOptions?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isHidden = el.popoverLaser.classList.contains('hidden');
+  closePopovers();
+  if (isHidden) {
+    positionPopover(el.popoverLaser, el.btnLaserOptions);
+    el.popoverLaser.classList.remove('hidden');
+  }
+});
+el.laserSize?.addEventListener('input', () => {
+  state.laserSize = Math.max(6, Math.min(36, parseInt(el.laserSize.value, 10) || 15));
+  el.laserSizeVal.textContent = `${state.laserSize}px`;
+  if (state.tool === 'laser') scheduleLaserFrame();
+  saveConfig();
+});
+
+// ===== Ctrl + Click + Drag to Resize Active Tool (Pen / Highlighter / Eraser / Laser) =====
+let brushResize = null;
+function getResizableToolSpec() {
+  if (state.tool === 'pen') return { key: 'penWidth', min: 0.8, max: 14, step: 0.06, color: state.penColor, format: (v) => `${v.toFixed(1)}px`, slider: el.penSize, label: el.penSizeVal, after: () => updatePenCursor() };
+  if (state.tool === 'highlighter') return { key: 'hlWidth', min: 6, max: 48, step: 0.22, color: state.hlColor, format: (v) => `${Math.round(v)}px`, slider: el.hlSize, label: el.hlSizeVal, after: () => updateHlCursor() };
+  if (state.tool === 'eraser') return { key: 'eraserSize', min: 6, max: 56, step: 0.25, color: state.eraserColor, format: (v) => `${Math.round(v)}px`, slider: el.eraserSize, label: el.eraserSizeVal, after: () => updateEraserCursorStyle() };
+  if (state.tool === 'laser') return { key: 'laserSize', min: 6, max: 36, step: 0.16, color: '#ef4444', format: (v) => `${Math.round(v)}px`, slider: el.laserSize, label: el.laserSizeVal, after: () => scheduleLaserFrame() };
+  return null;
+}
+
+el.viewport.addEventListener('pointerdown', (e) => {
+  if (!e.ctrlKey || e.button !== 0) return;
+  const spec = getResizableToolSpec();
+  if (!spec) return;
+  e.preventDefault();
+  e.stopPropagation();
+  brushResize = {
+    spec,
+    startX: e.clientX,
+    startY: e.clientY,
+    startVal: state[spec.key]
+  };
+  el.brushResizeHud.style.left = `${e.clientX}px`;
+  el.brushResizeHud.style.top = `${e.clientY}px`;
+  el.brushResizeCircle.style.borderColor = spec.color;
+  el.brushResizeCircle.style.background = hexToRgba(spec.color, 0.22);
+  const d = Math.max(4, Math.min(84, brushResize.startVal * (state.tool === 'pen' ? 3 : 1)));
+  el.brushResizeCircle.style.width = `${d}px`;
+  el.brushResizeCircle.style.height = `${d}px`;
+  el.brushResizeLabel.textContent = spec.format(brushResize.startVal);
+  el.brushResizeHud.classList.remove('hidden');
+  el.viewport.setPointerCapture(e.pointerId);
+}, true);
+
+el.viewport.addEventListener('pointermove', (e) => {
+  if (!brushResize) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const { spec, startX, startY, startVal } = brushResize;
+  // Right or Up increases size; Left or Down decreases size!
+  const delta = (e.clientX - startX) + (startY - e.clientY);
+  let next = startVal + delta * spec.step;
+  next = Math.max(spec.min, Math.min(spec.max, next));
+  next = spec.key === 'penWidth' ? Number(next.toFixed(1)) : Math.round(next);
+  state[spec.key] = next;
+  if (spec.slider) spec.slider.value = next;
+  if (spec.label) spec.label.textContent = spec.format(next);
+  const d = Math.max(4, Math.min(84, next * (spec.key === 'penWidth' ? 3 : 1)));
+  el.brushResizeCircle.style.width = `${d}px`;
+  el.brushResizeCircle.style.height = `${d}px`;
+  el.brushResizeLabel.textContent = spec.format(next);
+  spec.after();
+}, true);
+
+const endBrushResize = () => {
+  if (!brushResize) return;
+  brushResize = null;
+  el.brushResizeHud.classList.add('hidden');
+  saveConfig();
+};
+el.viewport.addEventListener('pointerup', endBrushResize, true);
+el.viewport.addEventListener('pointercancel', endBrushResize, true);
 el.btnTextOptions.onclick = (e) => {
   e.stopPropagation();
   const isHidden = el.popoverText.classList.contains('hidden');
@@ -5540,6 +5639,9 @@ async function init() {
     }
     if (cfg.eraserColor) state.eraserColor = cfg.eraserColor;
     if (cfg.eraserSize) state.eraserSize = cfg.eraserSize;
+    if (typeof cfg.laserSize === 'number' && cfg.laserSize >= 6 && cfg.laserSize <= 36) {
+      state.laserSize = cfg.laserSize;
+    }
     if (cfg.textColor) state.textColor = cfg.textColor;
     if (cfg.textSize) state.textSize = cfg.textSize;
     if (cfg.shortcuts) state.shortcuts = { ...getDefaultShortcuts(), ...cfg.shortcuts };
