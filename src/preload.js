@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('api', {
   close: () => ipcRenderer.send('win-close'),
   forceClose: () => ipcRenderer.send('win-force-close'),
   detachTab: (payload) => ipcRenderer.invoke('detach-tab', payload),
+  tryAttachTab: (payload) => ipcRenderer.invoke('try-attach-tab', payload),
+  onAttachTab: (cb) => ipcRenderer.on('attach-tab', (_e, payload) => cb(payload)),
   getDetachedTab: () => ipcRenderer.invoke('get-detached-tab'),
   onRequestCloseCheck: (cb) => ipcRenderer.on('request-close-check', () => cb()),
   saveDraft: (payload) => ipcRenderer.invoke('save-draft', payload),

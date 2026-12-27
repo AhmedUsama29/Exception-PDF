@@ -810,6 +810,24 @@ ipcMain.handle('detach-tab', (_e, payload) => {
   return true;
 });
 
+ipcMain.handle('try-attach-tab', (e, payload) => {
+  const senderWin = BrowserWindow.fromWebContents(e.sender);
+  const sx = payload?.screenX;
+  const sy = payload?.screenY;
+  if (typeof sx !== 'number' || typeof sy !== 'number') return { attached: false };
+
+  for (const w of windows) {
+    if (w === senderWin || w.isDestroyed() || w.isMinimized()) continue;
+    const b = w.getBounds();
+    if (sx >= b.x && sx <= b.x + b.width && sy >= b.y && sy <= b.y + b.height) {
+      w.webContents.send('attach-tab', payload);
+      w.focus();
+      return { attached: true };
+    }
+  }
+  return { attached: false };
+});
+
 ipcMain.handle('get-detached-tab', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w) return null;

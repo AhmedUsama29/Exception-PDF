@@ -921,10 +921,6 @@ function createTabEl(tab) {
   // or downward out of the tab bar to pop it into a NEW standalone window!
   item.draggable = true;
   item.addEventListener('dragstart', (e) => {
-    if (state.tabs.length < 2) {
-      e.preventDefault();
-      return;
-    }
     draggedTabId = tab.id;
     droppedOnTabBar = false;
     item.dataset.dragging = '1';
@@ -1017,19 +1013,43 @@ function createTabEl(tab) {
          e.clientY < -18 ||
          e.clientX < -20 ||
          e.clientX > window.innerWidth + 20);
-    if (!droppedOutside || state.tabs.length < 2) return;
+    if (!droppedOutside) return;
 
-    await window.api.detachTab({
+    const payload = {
       path: tab.path,
       name: tab.name,
       isNotebook: !!tab.isNotebook,
+      isNewTab: !!tab.isNewTab,
       zoom: tab.zoom,
       annotations: cloneAnnotations(tab.annotations),
-      pagePlan: JSON.parse(JSON.stringify(tab.pagePlan)),
+      pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
       dirty: !!tab.dirty,
       screenX: e.screenX,
       screenY: e.screenY
-    });
+    };
+
+    // 1. Check if dropped over ANOTHER Exception PDF window -> merge/attach this tab into it!
+    const attachRes = await window.api.tryAttachTab?.(payload);
+    if (attachRes?.attached) {
+      const idx = state.tabs.findIndex((t) => t.id === tab.id);
+      if (idx !== -1) state.tabs.splice(idx, 1);
+      cleanupEmptyGroups();
+      if (state.tabs.length === 0) {
+        window.api.forceClose();
+        return;
+      }
+      if (state.activeTabId === tab.id) {
+        state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
+      }
+      renderTabs();
+      await renderActiveTab();
+      saveConfig();
+      return;
+    }
+
+    // 2. Otherwise tear out into a new standalone window (only when >= 2 tabs)
+    if (state.tabs.length < 2) return;
+    await window.api.detachTab(payload);
 
     const idx = state.tabs.findIndex((t) => t.id === tab.id);
     if (idx !== -1) {
@@ -5235,6 +5255,90 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
   });
   el.splitNewNb?.addEventListener('click', () => {
     sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
+  });
+
+  // Allow dragging a PDF file OR an in-app tab straight into the Split Screen pane!
+  if (el.splitPane) {
+    el.splitPane.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = draggedTabId ? 'move' : 'copy';
+      el.splitPane.classList.add('split-drop-active');
+    });
+    el.splitPane.addEventListener('dragleave', (e) => {
+      if (!el.splitPane.contains(e.relatedTarget)) {
+        el.splitPane.classList.remove('split-drop-active');
+      }
+    });
+    el.splitPane.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.splitPane.classList.remove('split-drop-active');
+      if (draggedTabId) {
+        droppedOnTabBar = true;
+        const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+        if (dragTab?.path) {
+          sendToSplit({ type: 'split-open-pdf', path: dragTab.path });
+          showToast(`Opened "${dragTab.name}" in Split View`);
+        } else if (dragTab?.isNotebook) {
+          sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
+        }
+        return;
+      }
+      const files = Array.from(e.dataTransfer?.files || []);
+      for (const f of files) {
+        const fp = window.api.getPathForFile?.(f) || f.path;
+        if (fp) sendToSplit({ type: 'split-open-pdf', path: fp });
+      }
+    });
+  }
+
+  // Receive a tab dragged from another Exception PDF window and merge it in!
+  window.api.onAttachTab?.(async (payload) => {
+    if (!payload) return;
+    if (payload.path) {
+      const existing = state.tabs.find((t) => t.path && t.path.toLowerCase() === payload.path.toLowerCase());
+      if (existing) {
+        await switchTab(existing.id);
+        showToast(`Switched to "${existing.name}"`);
+        return;
+      }
+      const opened = await openPdfPath(payload.path, { zoom: payload.zoom || 1.15, activate: true });
+      if (opened) {
+        opened.annotations = payload.annotations || opened.annotations;
+        opened.pagePlan = Array.isArray(payload.pagePlan) && payload.pagePlan.length ? payload.pagePlan : opened.pagePlan;
+        opened.dirty = !!payload.dirty;
+        renderTabs();
+        await renderActiveTab();
+        showToast(`Merged "${opened.name}"`);
+      }
+    } else if (payload.isNotebook) {
+      const nb = {
+        id: uid(),
+        path: '',
+        name: payload.name || 'Notebook',
+        isNotebook: true,
+        pdfDoc: null,
+        numPages: (payload.pagePlan || []).length || 1,
+        pagePlan: Array.isArray(payload.pagePlan) && payload.pagePlan.length
+          ? payload.pagePlan
+          : [{ type: 'blank', key: `note:${uid()}`, template: 'blank', width: 612, height: 792, collapsed: false, images: [] }],
+        zoom: payload.zoom || 1.0,
+        scrollTop: 0,
+        scrollLeft: 0,
+        groupId: null,
+        annotations: payload.annotations || {},
+        dirty: !!payload.dirty,
+        undoStack: [],
+        redoStack: []
+      };
+      state.tabs.push(nb);
+      state.activeTabId = nb.id;
+      renderTabs();
+      await renderActiveTab();
+      showToast(`Merged "${nb.name}"`);
+    } else if (payload.isNewTab) {
+      await createNewTab();
+    }
   });
 
   // Smooth draggable resizer between left & right panes

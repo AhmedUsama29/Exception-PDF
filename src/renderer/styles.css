@@ -2541,6 +2541,12 @@ kbd {
   flex-direction: column;
   background: var(--bg-viewport);
   border-left: 1px solid var(--border);
+  position: relative;
+}
+
+#split-pane.split-drop-active {
+  outline: 2.5px dashed var(--accent);
+  outline-offset: -4px;
 }
 
 .split-header {
