@@ -3,6 +3,13 @@
   "productName": "Exception PDF",
   "version": "1.0.17",
   "description": "Exception PDF — Lightweight Edge-inspired PDF Reader & Notebook built for Wacom & studying",
+  "author": "Ahmed Osama (https://www.linkedin.com/in/ahmedosama29/)",
+  "license": "MIT",
+  "homepage": "https://github.com/AhmedUsama29/Exception-PDF",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AhmedUsama29/Exception-PDF.git"
+  },
   "main": "src/main.js",
   "scripts": {
     "start": "electron ."

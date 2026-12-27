@@ -120,3 +120,7 @@ Releases are built and published automatically via GitHub Actions (`.github/work
 - Built with [Electron](https://www.electronjs.org/), [PDF.js](https://mozilla.github.io/pdf.js/), [pdf-lib](https://pdf-lib.js.org/), and [Capacitor](https://capacitorjs.com/).
 - Ambient nature recordings bundled from [Moodist](https://github.com/remvze/moodist) (MIT License).
 - Created by **[Ahmed Osama](https://www.linkedin.com/in/ahmedosama29/)**.
+
+## License
+
+Licensed under the **[MIT License](LICENSE)** © 2026 **Ahmed Osama**. You are free to use, modify, and distribute this project provided that the original copyright notice and credit are preserved.
