@@ -1186,7 +1186,9 @@ async function exportEditedPdfBytes(tab) {
       }
       const pad = Math.max(2, thickness / 2 + 1);
       const rect = [minX - pad, minY - pad, maxX + pad, maxY + pad].map((n) => Number(n.toFixed(2)));
-      const gsRef = doc.context.register(doc.context.obj({ Type: PDFName.of('ExtGState'), CA: opacity, ca: opacity }));
+      const gsProps = { Type: PDFName.of('ExtGState'), CA: opacity, ca: opacity };
+      if (isHl) gsProps.BM = PDFName.of('Multiply');
+      const gsRef = doc.context.register(doc.context.obj(gsProps));
       const ops = [
         'q', '/GS0 gs',
         `${rgbArr[0].toFixed(3)} ${rgbArr[1].toFixed(3)} ${rgbArr[2].toFixed(3)} RG`,
@@ -1279,7 +1281,7 @@ checkIncomingAndroidPdf();
 
 // Lightweight silent update check on Android (opens latest APK download on tap)
 (async function checkMobileUpdate() {
-  const CURRENT_VER = '1.0.15';
+  const CURRENT_VER = '1.0.16';
   const cmp = (a, b) => {
     const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
     const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
