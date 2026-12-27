@@ -3986,18 +3986,27 @@ el.hlOpacity?.addEventListener('input', () => {
   saveConfig();
 });
 
+function applyFullScreenClass(next) {
+  document.body.classList.toggle('pc-fullscreen', !!next);
+  document.body.classList.remove('pc-fs-tb-hidden');
+  el.btnFsReveal?.classList.add('hidden');
+  el.btnFullscreen?.classList.toggle('active', !!next);
+}
+
 function toggleFullScreen(forceState) {
   const next = typeof forceState === 'boolean'
     ? forceState
     : !document.body.classList.contains('pc-fullscreen');
-  document.body.classList.toggle('pc-fullscreen', next);
-  document.body.classList.remove('pc-fs-tb-hidden');
-  el.btnFsReveal?.classList.add('hidden');
-  el.btnFullscreen?.classList.toggle('active', next);
+  applyFullScreenClass(next);
+  window.api.setFullScreen?.(next);
   if (next) {
     showToast('Full Screen (F11 or Esc to exit)');
   }
 }
+
+window.api.onFullScreenChanged?.((val) => {
+  applyFullScreenClass(val);
+});
 
 el.btnFullscreen?.addEventListener('click', () => toggleFullScreen());
 el.btnFullscreenMenu?.addEventListener('click', () => toggleFullScreen());
@@ -5297,8 +5306,15 @@ el.updateNowBtn?.addEventListener('click', async () => {
   el.updateNowBtn.disabled = true;
   el.updateNowBtn.textContent = 'Updating…';
   el.updateBannerText.textContent = `Downloading v${pendingUpdateInfo.latestVersion}…`;
+  try {
+    localStorage.setItem('pending_whats_new', JSON.stringify({
+      version: pendingUpdateInfo.latestVersion,
+      notes: pendingUpdateInfo.notes || ''
+    }));
+  } catch {}
   const res = await window.api.applyUpdate(pendingUpdateInfo.zipballUrl);
   if (!res?.ok) {
+    try { localStorage.removeItem('pending_whats_new'); } catch {}
     el.updateNowBtn.disabled = false;
     el.updateNowBtn.textContent = 'Open GitHub';
     el.updateBannerText.textContent = `Auto-update failed: ${res?.error || 'error'}`;
@@ -5423,6 +5439,58 @@ window.api.onRequestCloseCheck(async () => {
   el.closeModal.classList.remove('hidden');
 });
 
+function renderSimpleNotesMarkdown(md) {
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const lines = esc(md).split(/\r?\n/);
+  const out = [];
+  let inUl = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (/^###\s+/.test(t)) {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      out.push(`<h4 style="margin:10px 0 4px;font-size:13px;color:var(--accent);">${t.replace(/^###\s+/, '')}</h4>`);
+    } else if (/^##\s+/.test(t)) {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      out.push(`<h3 style="margin:6px 0 8px;font-size:14.5px;">${t.replace(/^##\s+/, '')}</h3>`);
+    } else if (/^[-*]\s+/.test(t)) {
+      if (!inUl) { out.push('<ul style="margin:4px 0 6px 18px;">'); inUl = true; }
+      const item = t.replace(/^[-*]\s+/, '')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code style="background:var(--bg-input);padding:1px 4px;border-radius:4px;">$1</code>');
+      out.push(`<li style="margin-bottom:3px;">${item}</li>`);
+    } else if (t) {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      const p = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code style="background:var(--bg-input);padding:1px 4px;border-radius:4px;">$1</code>');
+      out.push(`<p style="margin:4px 0;">${p}</p>`);
+    }
+  }
+  if (inUl) out.push('</ul>');
+  return out.join('\n');
+}
+
+function maybeShowWhatsNewModal() {
+  if (IS_SPLIT_MODE) return;
+  try {
+    const raw = localStorage.getItem('pending_whats_new');
+    if (!raw) return;
+    localStorage.removeItem('pending_whats_new');
+    const data = JSON.parse(raw);
+    const modal = document.getElementById('whats-new-modal');
+    const title = document.getElementById('whats-new-title');
+    const body = document.getElementById('whats-new-body');
+    if (!modal || !title || !body) return;
+    title.textContent = `What's New in v${data?.version || ''}`;
+    body.innerHTML = data?.notes
+      ? renderSimpleNotesMarkdown(data.notes)
+      : '<p>Exception PDF has been updated to the latest version!</p>';
+    const close = () => modal.classList.add('hidden');
+    document.getElementById('whats-new-close').onclick = close;
+    document.getElementById('whats-new-ok').onclick = close;
+    modal.classList.remove('hidden');
+  } catch {}
+}
+
 // ===== Bootstrap =====
 async function init() {
   const cfg = await window.api.loadConfig();
@@ -5466,6 +5534,7 @@ async function init() {
   renderPalettes();
   applyReminderSchedule();
   setTool('scroll', { silent: true });
+  maybeShowWhatsNewModal();
   setTimeout(() => checkForAppUpdates({ manual: false }), 2500);
 
   if (IS_SPLIT_MODE) {

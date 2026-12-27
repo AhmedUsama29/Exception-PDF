@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('api', {
   clearDraft: (filePath) => ipcRenderer.invoke('clear-draft', filePath),
   isMaximized: () => ipcRenderer.invoke('win-is-maximized'),
   onMaximizedChanged: (cb) => ipcRenderer.on('window-maximized-changed', (_e, val) => cb(val)),
+  setFullScreen: (flag) => ipcRenderer.send('win-set-fullscreen', flag),
+  onFullScreenChanged: (cb) => ipcRenderer.on('window-fullscreen-changed', (_e, val) => cb(val)),
 
   getInitialFiles: () => ipcRenderer.invoke('get-initial-files'),
   onOpenExternalFiles: (cb) => ipcRenderer.on('open-external-files', (_e, files) => cb(files)),

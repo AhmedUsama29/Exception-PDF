@@ -1,4 +1,4 @@
-// ===== Lightweight Floating Casio-style Scientific Calculator =====
+// ===== Lightweight Floating Casio fx-991EX ClassWiz Calculator =====
 // Zero dependencies, lazy DOM build (0 RAM / 0 CPU while closed)
 
 (function () {
@@ -15,7 +15,7 @@
     memory: 0,
     angleMode: 'DEG', // 'DEG' | 'RAD'
     shift: false,
-    showFrac: false,
+    showFrac: true,
     mode: 'COMP', // 'COMP' | 'BASE'
     history: [],
     showHistory: false
@@ -47,7 +47,21 @@
       if (Math.abs(x - h1 / k1) < 1e-9) break;
     }
     if (k1 <= 1 || Math.abs(x - h1 / k1) > 1e-8) return null;
-    return `${sign < 0 ? '−' : ''}${h1}/${k1}`;
+    return `${sign < 0 ? '-' : ''}${h1}/${k1}`;
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // Natural-VPAM style stacked fraction & superscript formatter for the LCD!
+  function formatNaturalHtml(raw) {
+    let s = escapeHtml(raw || '');
+    s = s.replace(/\^(-?\d+|[a-zA-Z]+|\([^()]+\))/g, '<sup>$1</sup>');
+    s = s.replace(/(-?\d+(?:\.\d+)?|\([^()]+\))\/(\d+(?:\.\d+)?|\([^()]+\))/g, (_m, n, d) =>
+      `<span class="cv-frac"><span class="cv-num">${n}</span><span class="cv-den">${d}</span></span>`
+    );
+    return s;
   }
 
   function formatNumber(val) {
@@ -67,6 +81,7 @@
   function safeEvaluate(rawExpr) {
     if (!rawExpr || !rawExpr.trim()) return 0;
     let s = rawExpr
+      .replace(/×10\^/g, '*10**')
       .replace(/×/g, '*')
       .replace(/÷/g, '/')
       .replace(/−/g, '-')
@@ -77,14 +92,13 @@
       .replace(/%/g, '/100')
       .replace(/√\(/g, 'sqrt(')
       .replace(/∛\(/g, 'cbrt(')
+      .replace(/10\^/g, '10**')
       .replace(/\^/g, '**');
 
-    // Implicit multiplication like 2(3), )2, 2sin(, 2π
     s = s
       .replace(/(\d)\s*(?=[a-zA-Z(])/g, '$1*')
       .replace(/\)\s*(?=\d|\(|[a-zA-Z])/g, ')*');
 
-    // Strict allowlist check before Function execution
     const cleaned = s.replace(/\b(Math\.(PI|E)|sin|cos|tan|asin|acos|atan|log|ln|sqrt|cbrt|exp|abs|fact|pow)\b/g, '');
     if (!/^[0-9+\-*/().,\s]*$/.test(cleaned)) {
       throw new Error('Syntax ERROR');
@@ -126,10 +140,13 @@
     panel.className = 'casio-calc hidden';
     panel.tabIndex = -1;
     panel.innerHTML = `
-      <div class="casio-hdr" id="casio-drag-hdr">
-        <div class="casio-brand">
-          <span class="casio-logo">CASIO</span>
-          <span class="casio-model">fx-991EX</span>
+      <div class="casio-top" id="casio-drag-hdr">
+        <div class="casio-brand-col">
+          <div class="casio-logo">CASIO</div>
+          <div class="casio-model">fx-991EX <span>CLASSWIZ</span></div>
+        </div>
+        <div class="casio-solar" title="Solar Panel">
+          <span></span><span></span><span></span><span></span>
         </div>
         <div class="casio-hdr-actions">
           <button type="button" class="casio-mini-btn" id="casio-mode-btn" title="Switch Scientific / Base Converter">COMP</button>
@@ -139,41 +156,67 @@
         </div>
       </div>
 
-      <div class="casio-screen">
-        <div class="casio-indicators">
-          <span id="casio-ind-shift" class="casio-ind">S</span>
-          <span id="casio-ind-mem" class="casio-ind">M</span>
-          <span id="casio-ind-angle" class="casio-ind on">DEG</span>
-          <span id="casio-ind-frac" class="casio-ind">S⇔D</span>
+      <div class="casio-screen-bezel">
+        <div class="casio-screen">
+          <div class="casio-indicators">
+            <span id="casio-ind-shift" class="casio-ind ind-shift">S</span>
+            <span id="casio-ind-mem" class="casio-ind">M</span>
+            <span id="casio-ind-angle" class="casio-ind on">DEG</span>
+            <span id="casio-ind-frac" class="casio-ind">S⇔D</span>
+          </div>
+          <div id="casio-expr" class="casio-expr" dir="ltr"></div>
+          <div id="casio-res" class="casio-res" dir="ltr">0</div>
         </div>
-        <div id="casio-expr" class="casio-expr" dir="ltr"></div>
-        <div id="casio-res" class="casio-res" dir="ltr">0</div>
       </div>
 
       <div id="casio-history-panel" class="casio-history hidden"></div>
 
       <div id="casio-comp-body" class="casio-body">
+        <div class="casio-control-row">
+          <div class="casio-ctrl-left">
+            <button class="ck ck-shift" data-act="shift">SHIFT</button>
+            <button class="ck ck-meta" data-act="angle">DEG/RAD</button>
+          </div>
+          <div class="casio-dpad" title="Replay">
+            <span class="dpad-arrow up">▲</span>
+            <span class="dpad-arrow down">▼</span>
+            <span class="dpad-arrow left">◀</span>
+            <span class="dpad-arrow right">▶</span>
+          </div>
+          <div class="casio-ctrl-right">
+            <button class="ck ck-meta" data-act="sd">S⇔D</button>
+            <button class="ck ck-meta" data-act="mem-plus">M+</button>
+          </div>
+        </div>
+
         <div class="casio-grid-fn">
-          <button class="ck ck-shift" data-act="shift">SHIFT</button>
-          <button class="ck ck-fn" data-act="angle">DEG/RAD</button>
-          <button class="ck ck-fn" data-act="sd">S⇔D</button>
-          <button class="ck ck-fn" data-act="mem-plus">M+</button>
-          <button class="ck ck-fn" data-act="mem-recall">MR</button>
-          <button class="ck ck-fn" data-act="mem-clear">MC</button>
+          <div class="ck-wrap"><span class="ck-sub">d/c</span><button class="ck ck-fn" data-ins="/">a/b</button></div>
+          <div class="ck-wrap"><span class="ck-sub">∛</span><button class="ck ck-fn" data-shift="√(" data-fn="∛(">√□</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="^2">x²</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="^3">x³</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="^">x□</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="^(-1)">x⁻¹</button></div>
 
-          <button class="ck ck-fn" data-shift="√(" data-fn="∛(">√ / ∛</button>
-          <button class="ck ck-fn" data-shift="^2" data-fn="^3">x² / x³</button>
-          <button class="ck ck-fn" data-ins="^">xʸ</button>
-          <button class="ck ck-fn" data-shift="log(" data-fn="10^">log</button>
-          <button class="ck ck-fn" data-shift="ln(" data-fn="exp(">ln</button>
-          <button class="ck ck-fn" data-ins="^(-1)">x⁻¹</button>
+          <div class="ck-wrap"><span class="ck-sub">10ˣ</span><button class="ck ck-fn" data-shift="log(" data-fn="10^">log</button></div>
+          <div class="ck-wrap"><span class="ck-sub">eˣ</span><button class="ck ck-fn" data-shift="ln(" data-fn="exp(">ln</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="10^">10ˣ</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="exp(">eˣ</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="π">π</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="e">e</button></div>
 
-          <button class="ck ck-fn" data-shift="sin(" data-fn="asin(">sin</button>
-          <button class="ck ck-fn" data-shift="cos(" data-fn="acos(">cos</button>
-          <button class="ck ck-fn" data-shift="tan(" data-fn="atan(">tan</button>
-          <button class="ck ck-fn" data-ins="(">(</button>
-          <button class="ck ck-fn" data-ins=")">)</button>
-          <button class="ck ck-fn" data-ins="!">n!</button>
+          <div class="ck-wrap"><span class="ck-sub">sin⁻¹</span><button class="ck ck-fn" data-shift="sin(" data-fn="asin(">sin</button></div>
+          <div class="ck-wrap"><span class="ck-sub">cos⁻¹</span><button class="ck ck-fn" data-shift="cos(" data-fn="acos(">cos</button></div>
+          <div class="ck-wrap"><span class="ck-sub">tan⁻¹</span><button class="ck ck-fn" data-shift="tan(" data-fn="atan(">tan</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="(">(</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins=")">)</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="!">x!</button></div>
+
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-act="mem-recall">MR</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-act="mem-clear">MC</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="%">%</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="abs(">|x|</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="√(">√</button></div>
+          <div class="ck-wrap"><span class="ck-sub"></span><button class="ck ck-fn" data-ins="∛(">∛</button></div>
         </div>
 
         <div class="casio-grid-num">
@@ -197,8 +240,8 @@
 
           <button class="ck ck-num" data-ins="0">0</button>
           <button class="ck ck-num" data-ins=".">.</button>
-          <button class="ck ck-fn" data-shift="×10^" data-fn="π">×10ˣ/π</button>
-          <button class="ck ck-fn" data-ins="Ans">Ans</button>
+          <button class="ck ck-num-sub" data-ins="×10^">×10ˣ</button>
+          <button class="ck ck-num-sub" data-ins="Ans">Ans</button>
           <button class="ck ck-eq" data-act="eq">=</button>
         </div>
       </div>
@@ -216,8 +259,8 @@
 
   function updateDisplay() {
     if (!panel) return;
-    panel.querySelector('#casio-expr').textContent = state.expr || '';
-    panel.querySelector('#casio-res').textContent = state.result;
+    panel.querySelector('#casio-expr').innerHTML = formatNaturalHtml(state.expr || '');
+    panel.querySelector('#casio-res').innerHTML = formatNaturalHtml(state.result);
     panel.querySelector('#casio-ind-shift').classList.toggle('on', state.shift);
     panel.querySelector('#casio-ind-mem').classList.toggle('on', state.memory !== 0);
     const angEl = panel.querySelector('#casio-ind-angle');
@@ -241,7 +284,7 @@
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'casio-hist-row';
-      row.innerHTML = `<span>${h.expr}</span><strong>= ${h.res}</strong>`;
+      row.innerHTML = `<span>${escapeHtml(h.expr)}</span><strong>= ${escapeHtml(h.res)}</strong>`;
       row.onclick = () => {
         state.expr = h.expr;
         state.result = h.res;
@@ -314,7 +357,6 @@
       });
     });
 
-    // Base converter (DEC / HEX / BIN / OCT)
     const inputs = {
       dec: [panel.querySelector('#casio-b-dec'), 10],
       hex: [panel.querySelector('#casio-b-hex'), 16],
@@ -337,7 +379,6 @@
       });
     });
 
-    // Keyboard input while calculator is focused
     panel.addEventListener('keydown', (e) => {
       if (state.mode === 'BASE') {
         if (e.key === 'Escape') setOpen(false);
@@ -348,12 +389,11 @@
       if (e.key === 'Backspace') { e.preventDefault(); state.expr = state.expr.slice(0, -1); updateDisplay(); return; }
       if (/^[0-9+\-*/().^%]$/.test(e.key)) {
         e.preventDefault();
-        state.expr += e.key === '*' ? '×' : e.key === '/' ? '÷' : e.key;
+        state.expr += e.key === '*' ? '×' : e.key;
         updateDisplay();
       }
     });
 
-    // Draggable header
     const hdr = panel.querySelector('#casio-drag-hdr');
     let drag = null;
     hdr.addEventListener('pointerdown', (e) => {

@@ -664,6 +664,12 @@ function createWindow({ detachedTab = null, x = undefined, y = undefined } = {})
   win.on('unmaximize', () => {
     win.webContents.send('window-maximized-changed', false);
   });
+  win.on('enter-full-screen', () => {
+    win.webContents.send('window-fullscreen-changed', true);
+  });
+  win.on('leave-full-screen', () => {
+    win.webContents.send('window-fullscreen-changed', false);
+  });
   win.on('close', (e) => {
     const st = windowStateMap.get(win);
     if (!st?.allowClose) {
@@ -760,6 +766,11 @@ ipcMain.on('win-maximize', (e) => {
   if (!w) return;
   if (w.isMaximized()) w.unmaximize();
   else w.maximize();
+});
+ipcMain.on('win-set-fullscreen', (e, flag) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w) return;
+  w.setFullScreen(!!flag);
 });
 ipcMain.on('win-close', (e) => BrowserWindow.fromWebContents(e.sender)?.close());
 ipcMain.on('win-force-close', (e) => {
@@ -912,6 +923,7 @@ ipcMain.handle('check-for-updates', async () => {
       currentVersion,
       latestVersion,
       tag: latestTag,
+      notes: String(data?.body || '').trim(),
       releaseUrl: data?.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`,
       zipballUrl: data?.zipball_url || ''
     };
