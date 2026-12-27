@@ -263,6 +263,7 @@
         <div class="audio-tabs">
           <button id="audio-tab-apps" class="audio-tab active" type="button">Apps Mixer</button>
           <button id="audio-tab-ambient" class="audio-tab" type="button">Ambient</button>
+          <button id="audio-tab-radio" class="audio-tab" type="button">Quran</button>
         </div>
         <button id="audio-refresh-btn" class="audio-mini-btn" type="button" title="Refresh active apps">↻</button>
       </div>
@@ -296,6 +297,44 @@
         <div id="audio-channels" class="ambient-grid"></div>
         <div class="ambient-footer">
           <button id="audio-stop-all" class="audio-mini-btn" type="button">Mute All</button>
+        </div>
+      </div>
+
+      <!-- Tab 3: Live Quran Radio -->
+      <div id="audio-panel-radio" class="audio-panel hidden">
+        <div class="quran-stations" id="quran-stations">
+          <button type="button" class="quran-station active" data-stream="https://stream.radiojar.com/8s5u5tpdtwzuv" data-name="إذاعة القرآن الكريم — القاهرة">
+            <span class="qs-dot"></span>
+            <span class="qs-info">
+              <strong dir="rtl">إذاعة القرآن الكريم — القاهرة</strong>
+              <small>Cairo Live Broadcast</small>
+            </span>
+          </button>
+          <button type="button" class="quran-station" data-stream="https://qurango.net/radio/mix" data-name="إذاعة القرآن الكريم — تلاوات متنوعة">
+            <span class="qs-dot"></span>
+            <span class="qs-info">
+              <strong dir="rtl">تلاوات متنوعة — MP3Quran</strong>
+              <small>Continuous Recitations</small>
+            </span>
+          </button>
+          <button type="button" class="quran-station" data-stream="https://qurango.net/radio/tarateel" data-name="إذاعة تراتيل قصيرة — MP3Quran">
+            <span class="qs-dot"></span>
+            <span class="qs-info">
+              <strong dir="rtl">تراتيل قصيرة — MP3Quran</strong>
+              <small>Calm Short Recitations</small>
+            </span>
+          </button>
+        </div>
+        <div class="quran-controls">
+          <button id="quran-toggle-btn" class="primary-btn quran-play-btn" type="button">▶ Play Live</button>
+          <span id="quran-status" class="quran-status">Ready</span>
+        </div>
+        <div class="quran-vol-row">
+          <span style="font-size:11px;color:var(--text-muted);">Volume</span>
+          <input id="quran-volume" type="range" min="0" max="1" step="0.02" value="0.7" />
+        </div>
+        <div class="quran-credit">
+          Live streams courtesy of Cairo Quran Radio &amp; MP3Quran.net (public broadcasts, not bundled).
         </div>
       </div>
     </div>

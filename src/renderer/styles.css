@@ -3535,3 +3535,134 @@ body.is-split-mode .tab-drag-spacer {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* ===== Live Quran Radio Tab ===== */
+.quran-stations {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.quran-station {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.quran-station:hover {
+  border-color: var(--accent);
+}
+
+.quran-station.active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.qs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+
+.quran-station.active .qs-dot {
+  background: #10b981;
+  opacity: 1;
+}
+
+.quran-station.active.is-playing .qs-dot {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
+  animation: quran-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes quran-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.qs-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.qs-info strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qs-info small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.quran-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.quran-play-btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  background: #10b981;
+  color: #fff;
+  border: none;
+}
+
+.quran-play-btn:hover {
+  filter: brightness(1.08);
+}
+
+.quran-play-btn.is-playing {
+  background: #dc2626;
+}
+
+.quran-status {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.quran-status.live {
+  color: #10b981;
+  font-weight: 600;
+}
+
+.quran-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.quran-vol-row input[type="range"] {
+  flex: 1;
+}
+
+.quran-credit {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
+}

@@ -184,9 +184,11 @@ const el = {
   popoverAudio: document.getElementById('popover-audio'),
   audioTabApps: document.getElementById('audio-tab-apps'),
   audioTabAmbient: document.getElementById('audio-tab-ambient'),
+  audioTabRadio: document.getElementById('audio-tab-radio'),
   audioRefreshBtn: document.getElementById('audio-refresh-btn'),
   audioPanelApps: document.getElementById('audio-panel-apps'),
   audioPanelAmbient: document.getElementById('audio-panel-ambient'),
+  audioPanelRadio: document.getElementById('audio-panel-radio'),
   audioAppsList: document.getElementById('audio-apps-list'),
   nowPlayingCard: document.getElementById('now-playing-card'),
   npArt: document.getElementById('np-art'),
@@ -4616,8 +4618,10 @@ function setAudioTab(tabName) {
   activeAudioTab = tabName;
   el.audioTabApps.classList.toggle('active', tabName === 'apps');
   el.audioTabAmbient.classList.toggle('active', tabName === 'ambient');
+  el.audioTabRadio?.classList.toggle('active', tabName === 'radio');
   el.audioPanelApps.classList.toggle('hidden', tabName !== 'apps');
   el.audioPanelAmbient.classList.toggle('hidden', tabName !== 'ambient');
+  el.audioPanelRadio?.classList.toggle('hidden', tabName !== 'radio');
   el.audioRefreshBtn.classList.toggle('hidden', tabName !== 'apps');
   if (tabName === 'apps') {
     loadAndRenderAppSessions();
@@ -4634,6 +4638,101 @@ el.popoverAudio.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 el.audioTabApps.onclick = () => setAudioTab('apps');
 el.audioTabAmbient.onclick = () => setAudioTab('ambient');
+if (el.audioTabRadio) el.audioTabRadio.onclick = () => setAudioTab('radio');
+
+// ===== Live Quran Radio Player (streamed directly from public broadcasts) =====
+(function wireQuranRadio() {
+  const stationsBox = document.getElementById('quran-stations');
+  const toggleBtn = document.getElementById('quran-toggle-btn');
+  const statusEl = document.getElementById('quran-status');
+  const volEl = document.getElementById('quran-volume');
+  if (!stationsBox || !toggleBtn || !statusEl || !volEl) return;
+
+  const radioAudio = new Audio();
+  radioAudio.preload = 'none';
+  radioAudio.volume = parseFloat(volEl.value) || 0.7;
+
+  let activeUrl = stationsBox.querySelector('.quran-station.active')?.dataset.stream || 'https://stream.radiojar.com/8s5u5tpdtwzuv';
+  let isPlaying = false;
+
+  const syncUi = (statusText, isLive = false) => {
+    toggleBtn.textContent = isPlaying ? '■ Stop' : '▶ Play Live';
+    toggleBtn.classList.toggle('is-playing', isPlaying);
+    statusEl.textContent = statusText;
+    statusEl.classList.toggle('live', isLive);
+    stationsBox.querySelectorAll('.quran-station').forEach((b) => {
+      const act = b.dataset.stream === activeUrl;
+      b.classList.toggle('active', act);
+      b.classList.toggle('is-playing', act && isPlaying);
+    });
+  };
+
+  const stopRadio = () => {
+    isPlaying = false;
+    radioAudio.pause();
+    radioAudio.removeAttribute('src');
+    radioAudio.load();
+    syncUi('Stopped', false);
+  };
+
+  const playRadio = async (url) => {
+    activeUrl = url || activeUrl;
+    isPlaying = true;
+    syncUi('Connecting…', false);
+    try {
+      radioAudio.src = activeUrl;
+      radioAudio.volume = parseFloat(volEl.value) || 0.7;
+      await radioAudio.play();
+      syncUi('● LIVE', true);
+    } catch {
+      if (activeUrl === 'https://stream.radiojar.com/8s5u5tpdtwzuv') {
+        syncUi('Switching stream…', false);
+        try {
+          activeUrl = 'https://backup.qurango.net/radio/mix';
+          radioAudio.src = activeUrl;
+          await radioAudio.play();
+          syncUi('● LIVE', true);
+          return;
+        } catch {}
+      }
+      isPlaying = false;
+      syncUi('Offline / Stream error', false);
+    }
+  };
+
+  toggleBtn.addEventListener('click', () => {
+    if (isPlaying) stopRadio();
+    else playRadio(activeUrl);
+  });
+
+  stationsBox.querySelectorAll('.quran-station').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const url = btn.dataset.stream;
+      if (isPlaying && url === activeUrl) {
+        stopRadio();
+      } else {
+        playRadio(url);
+      }
+    });
+  });
+
+  volEl.addEventListener('input', () => {
+    radioAudio.volume = Math.max(0, Math.min(1, parseFloat(volEl.value) || 0));
+  });
+
+  radioAudio.addEventListener('playing', () => {
+    if (isPlaying) syncUi('● LIVE', true);
+  });
+  radioAudio.addEventListener('waiting', () => {
+    if (isPlaying) syncUi('Buffering…', false);
+  });
+  radioAudio.addEventListener('error', () => {
+    if (isPlaying) {
+      isPlaying = false;
+      syncUi('Stream unavailable', false);
+    }
+  });
+})();
 el.audioRefreshBtn.onclick = () => loadAndRenderAppSessions();
 
 el.btnAudio.onclick = (e) => {
