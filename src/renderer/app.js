@@ -93,6 +93,7 @@ const state = {
   penWidth: 2.5,
   hlColor: '#facc15',
   hlWidth: 18,
+  hlOpacity: 0.48,
   eraserColor: '#ef4444',
   eraserSize: 18,
   textColor: '#111827',
@@ -264,6 +265,12 @@ const el = {
   textSize: document.getElementById('text-size'),
   penSizeVal: document.getElementById('pen-size-val'),
   hlSizeVal: document.getElementById('hl-size-val'),
+  hlOpacity: document.getElementById('hl-opacity'),
+  hlOpacityVal: document.getElementById('hl-opacity-val'),
+  btnFullscreen: document.getElementById('btn-fullscreen'),
+  btnFullscreenMenu: document.getElementById('btn-fullscreen-menu'),
+  btnFsHideTb: document.getElementById('btn-fs-hide-tb'),
+  btnFsReveal: document.getElementById('btn-fs-reveal'),
   eraserSizeVal: document.getElementById('eraser-size-val'),
   textSizeVal: document.getElementById('text-size-val'),
   eraserCursor: document.getElementById('eraser-cursor'),
@@ -427,6 +434,7 @@ async function saveConfig({ restoreSession = false } = {}) {
     penWidth: state.penWidth,
     hlColor: state.hlColor,
     hlWidth: state.hlWidth,
+    hlOpacity: state.hlOpacity,
     eraserColor: state.eraserColor,
     eraserSize: state.eraserSize,
     textColor: state.textColor,
@@ -549,6 +557,7 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
   el.eraserColorDot.style.background = state.eraserColor;
   el.textColorDot.style.background = state.textColor;
   updatePenCursor();
+  updateHlCursor();
 
   // In Scroll mode let clicks pass through inkCanvas so pasted images can be dragged/resized/deleted;
   // in any drawing/editing tool mode inkCanvas sits on top so you can draw right over snippets!
@@ -660,6 +669,11 @@ function renderPalettes() {
   el.penSizeVal.textContent = `${state.penWidth}px`;
   el.hlSize.value = state.hlWidth;
   el.hlSizeVal.textContent = `${state.hlWidth}px`;
+  if (el.hlOpacity) {
+    el.hlOpacity.value = state.hlOpacity;
+    el.hlOpacityVal.textContent = `${Math.round(state.hlOpacity * 100)}%`;
+  }
+  updateHlCursor();
   el.eraserSize.value = state.eraserSize;
   el.eraserSizeVal.textContent = `${state.eraserSize}px`;
   el.textSize.value = state.textSize;
@@ -1895,6 +1909,67 @@ function updatePenCursor() {
   el.viewport.style.setProperty('--pen-cursor', uri);
 }
 
+function updateHlCursor() {
+  const c = state.hlColor || '#facc15';
+  const op = Math.max(0.28, Math.min(0.9, state.hlOpacity || 0.48));
+  // Realistic angled highlighter chisel marker cursor with hotspot at bottom-left tip!
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><g transform="rotate(-38 12 14)"><rect x="9" y="2" width="8" height="14" rx="2" fill="#27272a" stroke="#ffffff" stroke-opacity="0.85" stroke-width="1"/><rect x="9.5" y="15" width="7" height="5" rx="1" fill="${c}" fill-opacity="${op}" stroke="${c}" stroke-width="1"/></g><circle cx="4" cy="21" r="1.5" fill="${c}" fill-opacity="0.95" stroke="#18181b" stroke-width="0.6"/></svg>`;
+  const uri = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 21, text`;
+  el.viewport.style.setProperty('--hl-cursor', uri);
+}
+
+function getSnappedTextLines(wrapper, sx, sy, ex, ey) {
+  const textLayer = wrapper?.querySelector('.textLayer');
+  if (!textLayer) return [];
+  const wr = wrapper.getBoundingClientRect();
+  if (!wr.width || !wr.height) return [];
+
+  const px1 = wr.left + Math.min(sx, ex) * wr.width;
+  const px2 = wr.left + Math.max(sx, ex) * wr.width;
+  const py1 = wr.top + Math.min(sy, ey) * wr.height;
+  const py2 = wr.top + Math.max(sy, ey) * wr.height;
+
+  const hits = [];
+  const spans = textLayer.querySelectorAll('span');
+  for (const sp of spans) {
+    if (!sp.textContent || !sp.textContent.trim()) continue;
+    const sr = sp.getBoundingClientRect();
+    if (sr.width < 2 || sr.height < 2) continue;
+    const vMid = (sr.top + sr.bottom) * 0.5;
+    if (vMid < py1 - sr.height * 0.45 || vMid > py2 + sr.height * 0.45) continue;
+    if (sr.right < px1 || sr.left > px2) continue;
+    const left = Math.max(sr.left, px1);
+    const right = Math.min(sr.right, px2);
+    if (right - left < 3) continue;
+    hits.push({ left, right, top: sr.top, bottom: sr.bottom, h: sr.height, cy: vMid });
+  }
+  if (!hits.length) return [];
+
+  hits.sort((a, b) => a.cy - b.cy || a.left - b.left);
+  const lines = [];
+  for (const h of hits) {
+    const prev = lines[lines.length - 1];
+    if (prev && Math.abs(h.cy - prev.cy) <= Math.max(prev.h, h.h) * 0.55) {
+      prev.left = Math.min(prev.left, h.left);
+      prev.right = Math.max(prev.right, h.right);
+      prev.top = Math.min(prev.top, h.top);
+      prev.bottom = Math.max(prev.bottom, h.bottom);
+      prev.h = prev.bottom - prev.top;
+      prev.cy = (prev.top + prev.bottom) * 0.5;
+    } else {
+      lines.push({ ...h });
+    }
+  }
+
+  return lines.map((l) => ({
+    x1: Math.max(0, (l.left - wr.left) / wr.width),
+    x2: Math.min(1, (l.right - wr.left) / wr.width),
+    y: Math.max(0, Math.min(1, (l.cy - wr.top) / wr.height)),
+    hNorm: Math.max(0.014, (l.h * 1.12) / wr.height),
+    wNorm: Math.max(0.014, (l.h * 1.12) / wr.width)
+  }));
+}
+
 function drawStrokeOnCanvas(ctx, s, w, h) {
   if (!s.points || s.points.length === 0) return;
   ctx.save();
@@ -2548,12 +2623,19 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
         tool: effectiveTool,
         color: isHl ? state.hlColor : state.penColor,
         widthNorm: (isHl ? state.hlWidth : state.penWidth) / Math.max(rectW, 1),
-        opacity: isHl ? 0.35 : 1,
+        opacity: isHl ? state.hlOpacity : 1,
         hasPressure,
         points: [{ x, y, p: isPen && e.pressure > 0 ? e.pressure : 0.5 }]
       };
       getPageAnnotations(tab, pageKey).strokes.push(stroke);
       activeStroke = stroke;
+      if (isHl) {
+        activeStroke._hlStartX = x;
+        activeStroke._hlStartY = y;
+        activeStroke._hlEndX = x;
+        activeStroke._hlEndY = y;
+        activeStroke._snapped = false;
+      }
       paintActiveStroke();
     }
   });
@@ -2593,6 +2675,10 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
       let added = false;
       for (const ev of list) {
         const { x, y } = getNormCoords(ev);
+        if (activeStroke.tool === 'highlighter') {
+          activeStroke._hlEndX = x;
+          activeStroke._hlEndY = y;
+        }
         const last = pts[pts.length - 1];
         if (!last || (x - last.x) ** 2 + (y - last.y) ** 2 > 0.0000004) {
           const isPen = ev.pointerType === 'pen';
@@ -2602,6 +2688,46 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
           }
           pts.push({ x, y, p: pVal });
           added = true;
+        }
+      }
+      // Smart text-snapping preview when dragging Highlighter over PDF text!
+      if (activeStroke.tool === 'highlighter' && inkCanvas.parentElement) {
+        const snapped = getSnappedTextLines(
+          inkCanvas.parentElement,
+          activeStroke._hlStartX,
+          activeStroke._hlStartY,
+          activeStroke._hlEndX,
+          activeStroke._hlEndY
+        );
+        let preview = inkCanvas.parentElement.querySelector('.hl-snap-preview-layer');
+        if (snapped.length > 0) {
+          activeStroke._snapped = snapped;
+          if (!preview) {
+            preview = document.createElement('div');
+            preview.className = 'hl-snap-preview-layer';
+            inkCanvas.parentElement.appendChild(preview);
+          }
+          preview.innerHTML = '';
+          for (const seg of snapped) {
+            const d = document.createElement('div');
+            d.className = 'hl-snap-rect';
+            d.style.left = `${seg.x1 * 100}%`;
+            d.style.width = `${(seg.x2 - seg.x1) * 100}%`;
+            d.style.top = `${(seg.y - seg.hNorm * 0.5) * 100}%`;
+            d.style.height = `${seg.hNorm * 100}%`;
+            d.style.background = activeStroke.color;
+            d.style.opacity = String(activeStroke.opacity);
+            preview.appendChild(d);
+          }
+          if (strokeCacheCanvas) {
+            const ctx = inkCanvas.getContext('2d');
+            ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+            ctx.drawImage(strokeCacheCanvas, 0, 0);
+          }
+          return;
+        } else {
+          activeStroke._snapped = false;
+          if (preview) preview.remove();
         }
       }
       if (added && strokeRaf === null) {
@@ -2650,7 +2776,32 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
           cancelAnimationFrame(strokeRaf);
           strokeRaf = null;
         }
-        paintActiveStroke();
+        const preview = inkCanvas.parentElement?.querySelector('.hl-snap-preview-layer');
+        if (preview) preview.remove();
+
+        if (activeStroke.tool === 'highlighter' && Array.isArray(activeStroke._snapped) && activeStroke._snapped.length > 0) {
+          const arr = getPageAnnotations(tab, pageKey).strokes;
+          const idx = arr.indexOf(activeStroke);
+          if (idx !== -1) arr.splice(idx, 1);
+          for (const seg of activeStroke._snapped) {
+            arr.push({
+              tool: 'highlighter',
+              color: activeStroke.color,
+              widthNorm: seg.wNorm,
+              opacity: activeStroke.opacity,
+              hasPressure: false,
+              points: [{ x: seg.x1, y: seg.y, p: 0.5 }, { x: seg.x2, y: seg.y, p: 0.5 }]
+            });
+          }
+          redrawPageOverlay(tab, pageKey, inkCanvas, inkCanvas.parentElement.querySelector('.text-layer-annotations'));
+        } else {
+          delete activeStroke._hlStartX;
+          delete activeStroke._hlStartY;
+          delete activeStroke._hlEndX;
+          delete activeStroke._hlEndY;
+          delete activeStroke._snapped;
+          paintActiveStroke();
+        }
       }
       activeStroke = null;
       strokeCacheCanvas = null;
@@ -2933,15 +3084,18 @@ async function fitPage() {
   await setZoom(Math.min(availH / vp.height, availW / vp.width), { instant: true });
 }
 
-// Ctrl + Wheel Zoom (buttery smooth debounced GPU preview, no glitch!)
+// Ctrl + Wheel / Touchpad Pinch-to-Zoom (proportional damped sensitivity — smooth like Edge!)
 el.viewport.addEventListener('wheel', (e) => {
   if (e.ctrlKey) {
     e.preventDefault();
     stopMomentum();
     const tab = getActiveTab();
     if (!tab) return;
-    const step = e.deltaY < 0 ? 0.12 : -0.12;
-    applySmoothZoomPreview(tab.zoom + step);
+    // Precision touchpads fire rapid tiny deltaY values (2-25); mouse wheels fire notches (~100).
+    const clamped = Math.max(-80, Math.min(80, e.deltaY));
+    const sensitivity = Math.abs(e.deltaY) < 40 ? 0.0042 : 0.0014;
+    const factor = 1 - clamped * sensitivity;
+    applySmoothZoomPreview(tab.zoom * factor);
   }
 }, { passive: false });
 
@@ -3284,7 +3438,14 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Always let Escape close popovers/modals or return to Scroll mode
+  // Always let F11 toggle Full Screen mode
+  if (e.key === 'F11') {
+    e.preventDefault();
+    toggleFullScreen();
+    return;
+  }
+
+  // Always let Escape close popovers/modals, return to Scroll mode, or exit Full Screen
   if (e.key === 'Escape') {
     if (!el.closeModal.classList.contains('hidden')) {
       hideCloseModal();
@@ -3304,7 +3465,13 @@ document.addEventListener('keydown', (e) => {
       document.activeElement.blur();
       return;
     }
-    if (state.tool !== 'scroll') setTool('scroll');
+    if (state.tool !== 'scroll') {
+      setTool('scroll');
+      return;
+    }
+    if (document.body.classList.contains('pc-fullscreen')) {
+      toggleFullScreen(false);
+    }
     return;
   }
 
@@ -3774,6 +3941,7 @@ el.penCustomColor.addEventListener('input', () => {
 el.hlCustomColor.addEventListener('input', () => {
   state.hlColor = el.hlCustomColor.value;
   el.hlColorDot.style.background = state.hlColor;
+  updateHlCursor();
   renderPalettes();
   saveConfig();
 });
@@ -3795,12 +3963,44 @@ el.penSize.addEventListener('input', () => {
   state.penWidth = parseFloat(el.penSize.value);
   el.penSizeVal.textContent = `${state.penWidth}px`;
   updatePenCursor();
+  updateHlCursor();
   saveConfig();
 });
 el.hlSize.addEventListener('input', () => {
   state.hlWidth = parseInt(el.hlSize.value, 10);
   el.hlSizeVal.textContent = `${state.hlWidth}px`;
   saveConfig();
+});
+el.hlOpacity?.addEventListener('input', () => {
+  state.hlOpacity = Math.max(0.15, Math.min(0.85, parseFloat(el.hlOpacity.value) || 0.48));
+  el.hlOpacityVal.textContent = `${Math.round(state.hlOpacity * 100)}%`;
+  updateHlCursor();
+  saveConfig();
+});
+
+function toggleFullScreen(forceState) {
+  const next = typeof forceState === 'boolean'
+    ? forceState
+    : !document.body.classList.contains('pc-fullscreen');
+  document.body.classList.toggle('pc-fullscreen', next);
+  document.body.classList.remove('pc-fs-tb-hidden');
+  el.btnFsReveal?.classList.add('hidden');
+  el.btnFullscreen?.classList.toggle('active', next);
+  if (next) {
+    showToast('Full Screen (F11 or Esc to exit)');
+  }
+}
+
+el.btnFullscreen?.addEventListener('click', () => toggleFullScreen());
+el.btnFullscreenMenu?.addEventListener('click', () => toggleFullScreen());
+el.btnFsHideTb?.addEventListener('click', () => {
+  closePopovers();
+  document.body.classList.add('pc-fs-tb-hidden');
+  el.btnFsReveal?.classList.remove('hidden');
+});
+el.btnFsReveal?.addEventListener('click', () => {
+  document.body.classList.remove('pc-fs-tb-hidden');
+  el.btnFsReveal?.classList.add('hidden');
 });
 el.eraserSize.addEventListener('input', () => {
   state.eraserSize = parseInt(el.eraserSize.value, 10);
@@ -5229,6 +5429,9 @@ async function init() {
     if (cfg.penWidth) state.penWidth = cfg.penWidth;
     if (cfg.hlColor) state.hlColor = cfg.hlColor;
     if (cfg.hlWidth) state.hlWidth = cfg.hlWidth;
+    if (typeof cfg.hlOpacity === 'number' && cfg.hlOpacity >= 0.15 && cfg.hlOpacity <= 0.85) {
+      state.hlOpacity = cfg.hlOpacity;
+    }
     if (cfg.eraserColor) state.eraserColor = cfg.eraserColor;
     if (cfg.eraserSize) state.eraserSize = cfg.eraserSize;
     if (cfg.textColor) state.textColor = cfg.textColor;
