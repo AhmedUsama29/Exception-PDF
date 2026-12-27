@@ -34,11 +34,11 @@ Go to **[Releases](https://github.com/AhmedUsama29/Exception-PDF/releases)** to 
 
 ### Windows Desktop
 - **Edge-Inspired Minimal UI &amp; Vertical Tabs**:
-  - Toggle between **Horizontal** and **Vertical Tabs** (resizable `160–400px` sidebar with slim titlebar, tab groups, and vertical drag-and-drop) from the top-left tab strip button or **`⋮` → Vertical Tabs**.
+  - Toggle between **Horizontal** and **Vertical Tabs** (resizable `160–400px` sidebar with slim titlebar, tab groups, and vertical drag-and-drop) from the top-left tab strip button.
   - **Blank New Tab Page**: clicking **`+`** opens a clean `New Tab` with an empty auto-focused address bar and one-click options to **Import / Open PDF** or start a **Blank / Lined / Grid Notebook**.
   - **Open Web Links in Default Browser**: paste or type any URL (`https://...`, `www....`, or a domain like `google.com`) in the address bar and press `Enter` to open it in your default browser while keeping your active PDF path intact.
   - **True OS Full Screen (`F11`)**: hides the **Windows Taskbar**, tab strip, and address bar for **100% pure PDF**, with a floating frosted-glass toolbar you can dock at **`Top`**, **`Left`** (vertical), or **`Right`** (vertical) — or tuck away via `Toolbar ⌄`.
-  - Clean **Dark / Light Mode**, **Dark Page (Invert PDF)** toggle, and **`⋮` → About / Info** (version, author, GitHub &amp; LinkedIn).
+  - **Compact `⋮` More Menu**: top quick-action icon row (`Save As`, `Print`, `Full Screen`, `Invert PDF`, `Theme` — stays open while toggling theme/invert) above **`Reminder`**, **`Shortcuts`**, **`Updates`**, and **`About`** (version, author, GitHub &amp; LinkedIn).
 - **Tab Reordering, Grouping, Cross-Window Merge &amp; Session Restore**:
   - Drag a tab to the edge of another tab to **reorder**, or onto the middle to create/join a colored **Tab Group**.
   - Drag a tab outside to detach into its own window — or drag a tab from one window onto another window to **merge it cleanly**.
@@ -64,8 +64,8 @@ Go to **[Releases](https://github.com/AhmedUsama29/Exception-PDF/releases)** to 
 - **Built-in Study Suite**:
   - **SciCalc 991 Floating Scientific Calculator**: draggable scientific calculator with solar panel accent, REPLAY pad, **Natural-VPAM stacked fractions (`a/b`)**, dedicated keys for every function, `SHIFT` inverse trig, `S⇔D`, `DEG/RAD`, `Ans`, `M+/MR/MC`, History, Copy, keyboard input, and **`BASE` (`DEC/HEX/BIN/OCT`)** converter (`0%` CPU/RAM when closed).
   - **Study / Pomodoro Timer** (`15m` / `25m` / `45m` / `60m` / custom).
-  - **Periodic Reminder**: custom minute interval (`1–1440 min`), custom message, English-only UI labels.
-  - **Audio Mixer &amp; Focus Sounds (`♪`)**: Windows **Now Playing** mini player, live per-app volume mixer, and offline looping ambient sounds (**Rain**, **Trees**, **Waves**, **Campfire**).
+  - **Periodic Reminder**: custom minute interval (`1–1440 min`), custom message, optional **`Play Sound`** soft chime toggle, and English-only UI labels.
+  - **Audio Mixer, Focus Sounds &amp; Live Quran Radio (`♪`)**: Windows **Now Playing** mini player, live per-app volume mixer, offline looping ambient sounds (**Rain**, **Trees**, **Waves**, **Campfire**), and live **Quran Radio** streams (**Cairo Quran Radio** &amp; **MP3Quran.net**).
   - **Smart Slide Bookmarks** (auto-fills slide titles &amp; syncs to Android), **Word to PDF** (`.docx` / `.doc`), **Print PDF (`Ctrl+P`)**, **Copy Slide** (always copies the actual PDF slide with both highlight &amp; pen layers), **Snip &amp; Paste (`Ctrl+V`)**, and **Remember Last Reading Position**.
 - **High-Speed Performance Engine**:
   - Lazy on-demand page rendering (`IntersectionObserver`) with **automatic off-screen canvas eviction** (`>3400px`) on large PDFs.
