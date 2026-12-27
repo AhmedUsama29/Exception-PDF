@@ -62,7 +62,7 @@ Go to **[Releases](https://github.com/AhmedUsama29/Exception-PDF/releases)** to 
   - `dir="auto"` + `unicode-bidi: plaintext` + per-line RTL/LTR detection when saving to PDF so Arabic sentences with English words flow naturally and never scramble.
   - Selectable PDF text layer with floating **Selection Action Bar** (**Copy**, **Highlight**, **Translate**).
 - **Built-in Study Suite**:
-  - **Casio fx-991EX ClassWiz Floating Calculator**: authentic draggable ClassWiz design with solar panel, REPLAY pad, **Natural-VPAM stacked fractions (`a/b`)**, dedicated keys for every function, `SHIFT` inverse trig, `S⇔D`, `DEG/RAD`, `Ans`, `M+/MR/MC`, History, Copy, keyboard input, and **`BASE` (`DEC/HEX/BIN/OCT`)** converter (`0%` CPU/RAM when closed).
+  - **SciCalc 991 Floating Scientific Calculator**: draggable scientific calculator with solar panel accent, REPLAY pad, **Natural-VPAM stacked fractions (`a/b`)**, dedicated keys for every function, `SHIFT` inverse trig, `S⇔D`, `DEG/RAD`, `Ans`, `M+/MR/MC`, History, Copy, keyboard input, and **`BASE` (`DEC/HEX/BIN/OCT`)** converter (`0%` CPU/RAM when closed).
   - **Study / Pomodoro Timer** (`15m` / `25m` / `45m` / `60m` / custom).
   - **Periodic Reminder**: custom minute interval (`1–1440 min`), custom message, English-only UI labels.
   - **Audio Mixer &amp; Focus Sounds (`♪`)**: Windows **Now Playing** mini player, live per-app volume mixer, and offline looping ambient sounds (**Rain**, **Trees**, **Waves**, **Campfire**).
@@ -116,9 +116,10 @@ npm start
 
 Releases are built and published automatically via GitHub Actions (`.github/workflows/build-apk.yml`) on every `v*` tag — attaching both **`ExceptionPDF.zip`** (Windows) and **`ExceptionPDF-Android.apk`** (Android) with notes from `RELEASE_NOTES.md`.
 
-### Credits
-- Built with [Electron](https://www.electronjs.org/), [PDF.js](https://mozilla.github.io/pdf.js/), [pdf-lib](https://pdf-lib.js.org/), and [Capacitor](https://capacitorjs.com/).
-- Ambient nature recordings bundled from [Moodist](https://github.com/remvze/moodist) (MIT License).
+### Credits &amp; Third-Party Notices
+- Built with [Electron](https://www.electronjs.org/) (`MIT`), [PDF.js](https://mozilla.github.io/pdf.js/) (`Apache-2.0`), [pdf-lib](https://pdf-lib.js.org/) (`MIT`), and [Capacitor](https://capacitorjs.com/) (`MIT`).
+- Ambient nature recordings bundled from [Moodist](https://github.com/remvze/moodist) (`MIT`).
+- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full license attribution.
 - Created by **[Ahmed Osama](https://www.linkedin.com/in/ahmedosama29/)**.
 
 ## License

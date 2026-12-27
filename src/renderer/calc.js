@@ -1,4 +1,4 @@
-// ===== Lightweight Floating Casio fx-991EX ClassWiz Calculator =====
+// ===== Lightweight Floating Scientific Calculator (fx-style) =====
 // Zero dependencies, lazy DOM build (0 RAM / 0 CPU while closed)
 
 (function () {
@@ -142,8 +142,8 @@
     panel.innerHTML = `
       <div class="casio-top" id="casio-drag-hdr">
         <div class="casio-brand-col">
-          <div class="casio-logo">CASIO</div>
-          <div class="casio-model">fx-991EX <span>CLASSWIZ</span></div>
+          <div class="casio-logo">EXCEPTION</div>
+          <div class="casio-model">SciCalc 991 <span>PRO</span></div>
         </div>
         <div class="casio-solar" title="Solar Panel">
           <span></span><span></span><span></span><span></span>
