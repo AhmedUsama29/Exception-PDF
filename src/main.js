@@ -266,9 +266,10 @@ function addFreeTextAnnotation(doc, page, textItem, font, embeddedPng) {
 
 async function extractStandardAnnotations(bytesBuffer) {
   try {
-    // Fast-path (<0.5ms): skip expensive PDFDocument.load on PDFs without any /Annots dictionary
     const buf = Buffer.isBuffer(bytesBuffer) ? bytesBuffer : Buffer.from(bytesBuffer);
-    if (!buf.includes('/Annots')) return null;
+    // Only fast-skip if the PDF has neither plain /Annots nor PDF 1.5+ compressed object/xref streams (/ObjStm, /XRef).
+    // Edge, Chrome, and Word often store /Annots inside compressed /ObjStm streams!
+    if (!buf.includes('/Annots') && !buf.includes('/ObjStm') && !buf.includes('/XRef')) return null;
 
     const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
     const pages = doc.getPages();
@@ -297,13 +298,15 @@ async function extractStandardAnnotations(bytesBuffer) {
         const subName = sub instanceof PDFName ? sub.decodeText().replace(/^\//, '') : '';
 
         if (subName === 'Ink') {
-          const inkListObj = dict.lookup(PDFName.of('InkList'));
+          const inkListObj = doc.context.lookup(dict.lookup(PDFName.of('InkList')));
           const colorArr = readNumArray(doc, dict.lookup(PDFName.of('C')));
           const caVal = readNum(doc, dict.lookup(PDFName.of('CA')));
           const opacity = Number.isFinite(caVal) ? Math.max(0.1, Math.min(1, caVal)) : 1;
-          const bs = dict.lookup(PDFName.of('BS'));
+          const bs = doc.context.lookup(dict.lookup(PDFName.of('BS')));
           const bsW = bs instanceof PDFDict ? readNum(doc, bs.lookup(PDFName.of('W'))) : NaN;
-          const widthPt = Number.isFinite(bsW) && bsW > 0 ? bsW : 2.5;
+          const borderArr = readNumArray(doc, dict.lookup(PDFName.of('Border')));
+          const borderW = borderArr.length >= 3 && borderArr[2] > 0 ? borderArr[2] : NaN;
+          const widthPt = Number.isFinite(bsW) && bsW > 0 ? bsW : (Number.isFinite(borderW) ? borderW : 2.5);
           const isHl = opacity < 0.85 || widthPt >= 10;
           const color = rgbArrayToHex(colorArr, isHl ? '#facc15' : '#2563eb');
           const widthNorm = widthPt / Math.max(1, pageW);
@@ -330,7 +333,7 @@ async function extractStandardAnnotations(bytesBuffer) {
         if (subName === 'Highlight') {
           const colorArr = readNumArray(doc, dict.lookup(PDFName.of('C')));
           const caVal = readNum(doc, dict.lookup(PDFName.of('CA')));
-          const opacity = Number.isFinite(caVal) ? Math.max(0.15, Math.min(0.6, caVal)) : 0.35;
+          const opacity = Number.isFinite(caVal) ? Math.max(0.15, Math.min(0.85, caVal)) : 0.42;
           const color = rgbArrayToHex(colorArr, '#facc15');
           const quads = readNumArray(doc, dict.lookup(PDFName.of('QuadPoints')));
           if (quads.length >= 8) {
@@ -342,6 +345,22 @@ async function extractStandardAnnotations(bytesBuffer) {
               const hPt = Math.max(6, Math.hypot(quads[q] - quads[q + 4], quads[q + 1] - quads[q + 5]));
               const p1 = pdfToNormPoint(x1, y1, page);
               const p2 = pdfToNormPoint(x2, y2, page);
+              strokes.push({
+                tool: 'highlighter',
+                color,
+                opacity,
+                widthNorm: hPt / Math.max(1, pageW),
+                points: [p1, p2]
+              });
+              totalImported++;
+            }
+          } else {
+            const rect = readNumArray(doc, dict.lookup(PDFName.of('Rect')));
+            if (rect.length >= 4) {
+              const midY = (rect[1] + rect[3]) / 2;
+              const hPt = Math.max(6, Math.abs(rect[3] - rect[1]));
+              const p1 = pdfToNormPoint(Math.min(rect[0], rect[2]), midY, page);
+              const p2 = pdfToNormPoint(Math.max(rect[0], rect[2]), midY, page);
               strokes.push({
                 tool: 'highlighter',
                 color,
