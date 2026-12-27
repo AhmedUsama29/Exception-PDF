@@ -425,6 +425,7 @@ function rememberReadingPosition(tab) {
 
 async function saveConfig({ restoreSession = false } = {}) {
   if (IS_SPLIT_MODE) return;
+  syncToolToSplit();
   const active = getActiveTab();
   if (active && active.path && el.viewport) {
     active.scrollTop = el.viewport.scrollTop;
@@ -518,6 +519,23 @@ function toggleVerticalTabs() {
   saveConfig();
 }
 
+function syncToolToSplit() {
+  if (IS_SPLIT_MODE || !el.splitFrame?.contentWindow || el.splitPane?.classList.contains('hidden')) return;
+  el.splitFrame.contentWindow.postMessage({
+    type: 'split-sync-tool',
+    tool: state.tool,
+    penColor: state.penColor,
+    penWidth: state.penWidth,
+    hlColor: state.hlColor,
+    hlWidth: state.hlWidth,
+    hlOpacity: state.hlOpacity,
+    eraserSize: state.eraserSize,
+    laserSize: state.laserSize,
+    textColor: state.textColor,
+    textSize: state.textSize
+  }, '*');
+}
+
 function applyTheme() {
   el.html.setAttribute('data-theme', state.theme);
   el.themeIconMoon.classList.toggle('hidden', state.theme !== 'dark');
@@ -567,6 +585,7 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
   el.textColorDot.style.background = state.textColor;
   updatePenCursor();
   updateHlCursor();
+  syncToolToSplit();
 
   // In Scroll mode let clicks pass through inkCanvas so pasted images can be dragged/resized/deleted;
   // in any drawing/editing tool mode inkCanvas sits on top so you can draw right over snippets!
@@ -1544,6 +1563,9 @@ async function renderActiveTab({ anchor = null } = {}) {
   el.emptyState.classList.add('hidden');
   el.addressInput.value = tab.path;
   updateVtabsWindowTitle();
+  if (IS_SPLIT_MODE && window.parent !== window) {
+    window.parent.postMessage({ type: 'split-active-title', name: tab.name }, '*');
+  }
   tab.numPages = tab.pagePlan.length;
   el.pageCount.textContent = String(tab.numPages);
   el.zoomInput.value = `${Math.round(tab.zoom * 100)}%`;
@@ -4121,6 +4143,7 @@ el.penSize.addEventListener('input', () => {
   el.penSizeVal.textContent = `${state.penWidth}px`;
   updatePenCursor();
   updateHlCursor();
+  syncToolToSplit();
   saveConfig();
 });
 el.hlSize.addEventListener('input', () => {
@@ -5217,6 +5240,7 @@ function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
     el.splitFrame.addEventListener('load', () => {
       splitFrameLoaded = true;
       el.splitFrame.contentWindow.postMessage({ type: 'split-set-theme', theme: state.theme, invertPdf: state.invertPdf }, '*');
+      syncToolToSplit();
       flushSplitQueue();
     }, { once: true });
     el.splitFrame.src = 'index.html?split=1';
@@ -5247,6 +5271,13 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
     }
   });
   el.splitClose?.addEventListener('click', closeSplitScreen);
+
+  window.addEventListener('message', (ev) => {
+    if (ev.data?.type === 'split-active-title') {
+      const st = el.splitPane?.querySelector('.split-title');
+      if (st) st.textContent = ev.data.name || 'Split View';
+    }
+  });
   el.splitOpenPdf?.addEventListener('click', async () => {
     const files = await window.api.openFileDialog();
     if (files && files.length > 0) {
@@ -5809,6 +5840,20 @@ async function init() {
         if (msg.theme) state.theme = msg.theme;
         if (typeof msg.invertPdf === 'boolean') state.invertPdf = msg.invertPdf;
         applyTheme();
+      } else if (msg.type === 'split-sync-tool') {
+        if (msg.penColor) state.penColor = msg.penColor;
+        if (typeof msg.penWidth === 'number') state.penWidth = msg.penWidth;
+        if (msg.hlColor) state.hlColor = msg.hlColor;
+        if (typeof msg.hlWidth === 'number') state.hlWidth = msg.hlWidth;
+        if (typeof msg.hlOpacity === 'number') state.hlOpacity = msg.hlOpacity;
+        if (typeof msg.eraserSize === 'number') state.eraserSize = msg.eraserSize;
+        if (typeof msg.laserSize === 'number') state.laserSize = msg.laserSize;
+        if (msg.textColor) state.textColor = msg.textColor;
+        if (typeof msg.textSize === 'number') state.textSize = msg.textSize;
+        if (msg.tool) setTool(msg.tool, { silent: true });
+        updatePenCursor();
+        updateHlCursor();
+        updateEraserCursorStyle();
       }
     });
     return;

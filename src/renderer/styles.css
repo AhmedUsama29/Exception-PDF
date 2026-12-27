@@ -2597,15 +2597,14 @@ kbd {
   background: var(--bg-viewport);
 }
 
-/* Slimmer chrome inside the embedded Split Screen instance */
+/* Pure PDF inside the embedded Split Screen pane — ONE unified toolbar & chrome in the main window! */
 body.is-split-mode #window-controls,
-body.is-split-mode #btn-split {
+body.is-split-mode #btn-split,
+body.is-split-mode #tab-strip,
+body.is-split-mode #address-bar-row,
+body.is-split-mode #pdf-toolbar,
+body.is-split-mode #floating-zoom {
   display: none !important;
-}
-
-body.is-split-mode #tab-strip {
-  -webkit-app-region: no-drag;
-  height: 32px;
 }
 
 body.is-split-mode .tab-drag-spacer {
