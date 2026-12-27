@@ -938,6 +938,8 @@ ipcMain.on('open-external-url', (_event, url) => {
   }
 });
 
+ipcMain.handle('get-app-version', () => getLocalAppVersion());
+
 ipcMain.handle('check-for-updates', async () => {
   const currentVersion = getLocalAppVersion();
   try {

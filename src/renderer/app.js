@@ -5751,6 +5751,28 @@ async function checkForAppUpdates({ manual = false } = {}) {
 }
 
 el.btnCheckUpdate?.addEventListener('click', () => checkForAppUpdates({ manual: true }));
+document.getElementById('btn-about')?.addEventListener('click', async () => {
+  const modal = document.getElementById('about-modal');
+  const verEl = document.getElementById('about-version');
+  if (!modal) return;
+  try {
+    const v = await window.api.getAppVersion?.();
+    if (v && verEl) verEl.textContent = `v${v}`;
+  } catch {}
+  modal.classList.remove('hidden');
+});
+document.getElementById('about-close')?.addEventListener('click', () => {
+  document.getElementById('about-modal')?.classList.add('hidden');
+});
+document.getElementById('about-modal')?.addEventListener('click', (e) => {
+  if (e.target?.id === 'about-modal') e.target.classList.add('hidden');
+});
+document.getElementById('about-github-btn')?.addEventListener('click', () => {
+  window.api.openExternalUrl('https://github.com/AhmedUsama29/Exception-PDF');
+});
+document.getElementById('about-linkedin-btn')?.addEventListener('click', () => {
+  window.api.openExternalUrl('https://www.linkedin.com/in/ahmedosama29/');
+});
 el.updateDismissBtn?.addEventListener('click', () => el.updateBanner?.classList.add('hidden'));
 el.updateNowBtn?.addEventListener('click', async () => {
   if (!pendingUpdateInfo?.zipballUrl) {

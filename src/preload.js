@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('api', {
   loadConfig: () => ipcRenderer.invoke('load-config'),
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
 
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   applyUpdate: (zipUrl) => ipcRenderer.invoke('apply-update', zipUrl),
   openExternalUrl: (url) => ipcRenderer.send('open-external-url', url)
