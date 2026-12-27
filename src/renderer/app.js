@@ -105,6 +105,7 @@ const state = {
   invertPdf: false,
   tabLayout: 'horizontal', // 'horizontal' | 'vertical'
   verticalTabsWidth: 230,
+  fsToolbarPos: 'top', // 'top' | 'left' | 'right'
   shortcuts: getDefaultShortcuts(),
   recordingShortcutId: null
 };
@@ -277,6 +278,7 @@ const el = {
   hlOpacityVal: document.getElementById('hl-opacity-val'),
   btnFullscreen: document.getElementById('btn-fullscreen'),
   btnFullscreenMenu: document.getElementById('btn-fullscreen-menu'),
+  btnFsDock: document.getElementById('btn-fs-dock'),
   btnFsHideTb: document.getElementById('btn-fs-hide-tb'),
   btnFsReveal: document.getElementById('btn-fs-reveal'),
   eraserSizeVal: document.getElementById('eraser-size-val'),
@@ -439,6 +441,7 @@ async function saveConfig({ restoreSession = false } = {}) {
     invertPdf: state.invertPdf,
     tabLayout: state.tabLayout,
     verticalTabsWidth: state.verticalTabsWidth,
+    fsToolbarPos: state.fsToolbarPos,
     penColor: state.penColor,
     penWidth: state.penWidth,
     hlColor: state.hlColor,
@@ -4171,12 +4174,32 @@ el.hlOpacity?.addEventListener('input', () => {
   saveConfig();
 });
 
+function applyFsToolbarPos() {
+  const pos = state.fsToolbarPos || 'top';
+  document.body.classList.remove('fs-tb-left', 'fs-tb-right');
+  if (pos === 'left') document.body.classList.add('fs-tb-left');
+  if (pos === 'right') document.body.classList.add('fs-tb-right');
+  if (el.btnFsDock) {
+    el.btnFsDock.title = `Toolbar position: ${pos.toUpperCase()} (click to move Top / Left / Right)`;
+  }
+}
+
 function applyFullScreenClass(next) {
   document.body.classList.toggle('pc-fullscreen', !!next);
   document.body.classList.remove('pc-fs-tb-hidden');
   el.btnFsReveal?.classList.add('hidden');
   el.btnFullscreen?.classList.toggle('active', !!next);
+  applyFsToolbarPos();
 }
+
+el.btnFsDock?.addEventListener('click', () => {
+  const order = ['top', 'left', 'right'];
+  const curIdx = Math.max(0, order.indexOf(state.fsToolbarPos || 'top'));
+  state.fsToolbarPos = order[(curIdx + 1) % order.length];
+  applyFsToolbarPos();
+  saveConfig();
+  showToast(`Toolbar docked: ${state.fsToolbarPos.toUpperCase()}`);
+});
 
 function toggleFullScreen(forceState) {
   const next = typeof forceState === 'boolean'
@@ -5929,6 +5952,7 @@ async function init() {
     if (cfg.theme) state.theme = cfg.theme;
     if (typeof cfg.invertPdf === 'boolean') state.invertPdf = cfg.invertPdf;
     if (cfg.tabLayout === 'vertical' || cfg.tabLayout === 'horizontal') state.tabLayout = cfg.tabLayout;
+    if (['top', 'left', 'right'].includes(cfg.fsToolbarPos)) state.fsToolbarPos = cfg.fsToolbarPos;
     if (typeof cfg.verticalTabsWidth === 'number' && cfg.verticalTabsWidth >= 160 && cfg.verticalTabsWidth <= 400) {
       state.verticalTabsWidth = cfg.verticalTabsWidth;
     }

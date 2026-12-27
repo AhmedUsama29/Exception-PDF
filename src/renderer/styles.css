@@ -935,8 +935,108 @@ body.pc-fullscreen.pc-fs-tb-hidden #pdf-toolbar {
   pointer-events: none;
 }
 
-body.pc-fullscreen #btn-fs-hide-tb {
+body.pc-fullscreen #btn-fs-hide-tb,
+body.pc-fullscreen #btn-fs-dock {
   display: inline-flex !important;
+}
+
+/* Vertical floating toolbar on Left or Right edge in Full Screen! */
+body.pc-fullscreen.fs-tb-left #pdf-toolbar,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar {
+  top: 50%;
+  bottom: auto;
+  height: auto;
+  max-height: calc(100vh - 24px);
+  width: 48px;
+  max-width: 48px;
+  padding: 6px 4px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar::-webkit-scrollbar,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar {
+  left: 12px;
+  right: auto;
+  transform: translate(0, -50%);
+}
+
+body.pc-fullscreen.fs-tb-right #pdf-toolbar {
+  left: auto;
+  right: 12px;
+  transform: translate(0, -50%);
+}
+
+body.pc-fullscreen.fs-tb-left.pc-fs-tb-hidden #pdf-toolbar {
+  transform: translate(-140%, -50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.pc-fullscreen.fs-tb-right.pc-fs-tb-hidden #pdf-toolbar {
+  transform: translate(140%, -50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tb-group,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tb-group {
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tb-divider,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tb-divider,
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tb-divider-sm,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tb-divider-sm {
+  width: 26px;
+  height: 1px;
+  margin: 4px 0;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tb-label,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tb-label,
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tb-sep-text,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tb-sep-text,
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tb-caret,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tb-caret {
+  display: none;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar .tool-split,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar .tool-split {
+  justify-content: center;
+}
+
+body.pc-fullscreen.fs-tb-left #pdf-toolbar #page-input,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar #page-input,
+body.pc-fullscreen.fs-tb-left #pdf-toolbar #zoom-input,
+body.pc-fullscreen.fs-tb-right #pdf-toolbar #zoom-input {
+  width: 36px;
+  font-size: 10.5px;
+}
+
+body.pc-fullscreen.fs-tb-left #btn-fs-reveal {
+  top: 50%;
+  left: 10px;
+  transform: translate(0, -50%);
+}
+
+body.pc-fullscreen.fs-tb-right #btn-fs-reveal {
+  top: 50%;
+  left: auto;
+  right: 10px;
+  transform: translate(0, -50%);
 }
 
 #btn-fs-reveal {
