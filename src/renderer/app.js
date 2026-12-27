@@ -5298,6 +5298,12 @@ function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
 
 function closeSplitScreen() {
   if (IS_SPLIT_MODE) return;
+  const splitToTabsBtn = document.getElementById('split-to-tabs');
+  // If a PDF is open in the right split pane, move it back to top tabs when closing Split View!
+  if (splitToTabsBtn && !splitToTabsBtn.classList.contains('hidden') && el.splitFrame?.contentWindow) {
+    el.splitFrame.contentWindow.postMessage({ type: 'split-request-return-tab' }, '*');
+    return;
+  }
   el.splitPane.classList.add('hidden');
   el.splitResizer.classList.add('hidden');
   el.btnSplit.classList.remove('active');
@@ -5374,9 +5380,12 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
     const msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'split-active-title') {
+      const hasDoc = !!msg.name;
       const st = el.splitPane?.querySelector('.split-title');
       if (st) st.textContent = msg.name || 'Split View';
-      splitToTabsBtn?.classList.toggle('hidden', !msg.name);
+      splitToTabsBtn?.classList.toggle('hidden', !hasDoc);
+      el.splitOpenPdf?.classList.toggle('hidden', hasDoc);
+      el.splitNewNb?.classList.toggle('hidden', hasDoc);
     } else if (msg.type === 'split-focused' || msg.type === 'split-zoom-changed') {
       if (msg.type === 'split-focused') activeSplitSide = 'right';
       if ((msg.type === 'split-focused' || activeSplitSide === 'right') && typeof msg.zoom === 'number') {
@@ -5411,7 +5420,11 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
       const st = el.splitPane?.querySelector('.split-title');
       if (st) st.textContent = 'Split View';
       splitToTabsBtn?.classList.add('hidden');
-      closeSplitScreen();
+      el.splitOpenPdf?.classList.remove('hidden');
+      el.splitNewNb?.classList.remove('hidden');
+      el.splitPane.classList.add('hidden');
+      el.splitResizer.classList.add('hidden');
+      el.btnSplit.classList.remove('active');
     }
   });
   el.splitOpenPdf?.addEventListener('click', async () => {
