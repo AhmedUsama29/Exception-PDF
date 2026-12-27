@@ -4850,12 +4850,22 @@ async function copyCurrentSlideScreenshot() {
     return;
   }
   const cur = getCurrentPageNum();
-  const wrapper = el.pagesContainer.querySelector(`.pdf-page-wrapper[data-page="${cur}"]`);
+  let wrapper = el.pagesContainer.querySelector(`.pdf-page-wrapper[data-page="${cur}"]`);
+  // If the matched page is a side Note attached to a PDF slide, ALWAYS copy the PDF slide itself (never the Note by mistake!)
+  if (wrapper && (!wrapper.dataset.pageKey?.startsWith('pdf:'))) {
+    const row = wrapper.closest('.slide-row');
+    const slideWrapper = row?.querySelector('.pdf-page-wrapper[data-page-key^="pdf:"]');
+    if (slideWrapper) {
+      wrapper = slideWrapper;
+    }
+  }
   if (!wrapper) {
     showToast('Could not locate current slide');
     return;
   }
+  const targetPageNum = parseInt(wrapper.dataset.page, 10) || cur;
   const pdfCanvas = wrapper.querySelector('canvas.pdf-canvas');
+  const hlCanvas = wrapper.querySelector('canvas.hl-canvas');
   const inkCanvas = wrapper.querySelector('canvas.ink-canvas');
   if (!pdfCanvas || pdfCanvas.width === 0 || pdfCanvas.height === 0) {
     showToast('Slide is still loading, try again in a moment');
@@ -4871,7 +4881,7 @@ async function copyCurrentSlideScreenshot() {
   ctx.drawImage(pdfCanvas, 0, 0, out.width, out.height);
 
   // Include any snipped images placed on a note page
-  const pagePlanItem = tab.pagePlan?.[cur - 1];
+  const pagePlanItem = tab.pagePlan?.[targetPageNum - 1];
   if (pagePlanItem?.images?.length) {
     for (const imgData of pagePlanItem.images) {
       if (!imgData?.dataUrl) continue;
@@ -4893,12 +4903,20 @@ async function copyCurrentSlideScreenshot() {
     }
   }
 
-  // Include all ink strokes & highlights
+  // Include all highlighter strokes (with multiply blend so text stays jet-black!)
+  if (hlCanvas && hlCanvas.width > 0 && hlCanvas.height > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(hlCanvas, 0, 0, out.width, out.height);
+    ctx.restore();
+  }
+
+  // Include all pen strokes (normal blend so colors stay true!)
   if (inkCanvas && inkCanvas.width > 0 && inkCanvas.height > 0) {
     ctx.drawImage(inkCanvas, 0, 0, out.width, out.height);
   }
 
-  // Include text notes (with Arabic RTL shaping!)
+  // Include text notes (with per-line Arabic/English BiDi shaping!)
   const pageKey = wrapper.dataset.pageKey;
   const texts = pageKey ? tab.annotations[pageKey]?.texts || [] : [];
   for (const t of texts) {
@@ -4906,15 +4924,20 @@ async function copyCurrentSlideScreenshot() {
     const fontSize = Math.max(12, (t.fontSizeNorm || 0.022) * out.width);
     const lines = t.text.split('\n');
     const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(t.text);
+    const isLineRtl = (ln) => {
+      const m = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0590-\u05FFA-Za-z]/.exec(ln || '');
+      return m ? /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0590-\u05FF]/.test(m[0]) : isRtl;
+    };
     ctx.save();
     ctx.font = `500 ${fontSize}px "Segoe UI", Arial, sans-serif`;
     ctx.fillStyle = t.color || '#111827';
     ctx.textBaseline = 'top';
-    ctx.direction = isRtl ? 'rtl' : 'ltr';
-    ctx.textAlign = isRtl ? 'right' : 'left';
     const baseX = (t.x || 0) * out.width;
     const baseY = (t.y || 0) * out.height;
     lines.forEach((ln, idx) => {
+      const rtl = isLineRtl(ln);
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
       ctx.fillText(ln, baseX, baseY + idx * fontSize * 1.3);
     });
     ctx.restore();
@@ -4922,7 +4945,7 @@ async function copyCurrentSlideScreenshot() {
 
   const dataUrl = out.toDataURL('image/png');
   await window.api.copyImageDataUrl(dataUrl);
-  showToast(`Slide ${cur} copied to clipboard!`);
+  showToast(`Slide ${targetPageNum} copied to clipboard!`);
 }
 
 el.btnCopySlide?.addEventListener('click', () => copyCurrentSlideScreenshot());
