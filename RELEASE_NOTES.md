@@ -1,16 +1,14 @@
-## Exception PDF v1.0.14 — Windows & Android
+## Exception PDF v1.0.15 — Windows & Android
 
-### Mobile Redesign & New Features (Android APK)
-- **Clean Native Redesign:** replaced all emoji icons with crisp, uniform stroke SVG icons (`1.7px`) and translucent frosted-glass chrome (`backdrop-filter: blur`).
-- **Immersive Full-Screen Reading:** pinching to zoom in (or tapping `+`) automatically hides the top bar, tab strip, toolbar, and bottom pill so **100% of the screen is pure PDF**. Tap anywhere on the page to toggle the bars back in/out smoothly.
-- **Send a Copy (Native Share):** tap the new Share icon in the top bar to export your edited PDF (with standard ISO `/Ink` & `/FreeText` annotations via offline `pdf-lib`) and share it directly to **WhatsApp, Telegram, Gmail, Drive**, or any app.
-
-### Performance & Smoothness Optimizations (Windows & Android)
-- **PC Off-Screen Canvas Eviction:** large PDFs (>16 pages) now automatically free GPU/RAM memory for far off-screen pages (`>3400px` away) and re-render seamlessly on scroll — dramatically lower memory usage and smoother scrolling on big textbooks.
-- **Instant Unannotated PDF Open (PC):** added `<0.5ms` native Buffer fast-path checks before parsing `/Annots`, making large unannotated PDFs open noticeably faster.
-- **Mobile 60–120fps Ink Drawing:** separated canvas ink repaints from text-note DOM rebuilds and batched `pointermove` repaints with `requestAnimationFrame` (zero DOM thrashing while drawing or erasing!).
-- **GPU Compositor Isolation (PC & Mobile):** added `contain: layout style paint` on every PDF page wrapper and `will-change: transform, opacity` on mobile chrome overlays.
+### What's New
+- **Upgraded Highlighter** (Windows):
+  - **Realistic Chisel Marker Cursor** matching the active highlighter color & opacity (replacing the `+` crosshair).
+  - **Auto-Snap to PDF Text:** sweep the highlighter directly over text lines to snap crisp, ruler-straight highlights without switching to Scroll mode (falls back seamlessly to freehand highlighting over blank areas/diagrams).
+  - **Darkness / Contrast Slider:** adjust highlighter opacity (`15%–85%`, default richer **`48%`**) inside the highlighter popover (`▾`), saved automatically.
+- **Full Screen Mode (`F11`)** (Windows): hides the tab strip, address bar, and vertical tabs sidebar for **100% PDF view**, turning the toolbar into a sleek floating glass pill that you can tuck away with one click and bring back via **`Toolbar ⌄`**.
+- **Smooth Touchpad Pinch-to-Zoom** (Windows): replaced aggressive fixed-step zooming with proportional damped sensitivity so precision touchpad gestures feel smooth and controlled like Microsoft Edge.
+- **Mixed Arabic / English (BiDi) Text Fix** (Windows & Android): added `dir="auto"` and `unicode-bidi: plaintext` plus per-line RTL/LTR detection when saving to PDF so Arabic sentences with English words flow naturally and never scramble.
 
 ### Downloads
-- **Windows:** users on **`v1.0.13`** will get a one-click **`Update Now`** banner inside the app — or download `ExceptionPDF.zip` below.
+- **Windows:** users on **`v1.0.14`** will get a one-click **`Update Now`** banner inside the app — or download `ExceptionPDF.zip` below.
 - **Android:** download and install `ExceptionPDF-Android.apk` (or tap the in-app **`Download`** banner).
