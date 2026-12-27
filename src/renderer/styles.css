@@ -1838,6 +1838,10 @@ body.pc-fullscreen #btn-fs-hide-tb {
   touch-action: none;
 }
 
+#viewport:not(.invert-pages) .pdf-page-wrapper canvas.ink-canvas {
+  mix-blend-mode: multiply;
+}
+
 #viewport.mode-text .pdf-page-wrapper canvas.ink-canvas {
   z-index: 2;
 }

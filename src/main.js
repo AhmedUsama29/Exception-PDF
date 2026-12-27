@@ -140,11 +140,13 @@ function addInkAnnotation(doc, page, stroke) {
   const rect = [minX - pad, minY - pad, maxX + pad, maxY + pad].map((n) => Number(n.toFixed(2)));
 
   // Standard /AP /N Form XObject so ALL PDF viewers (Edge, Chrome, Adobe, Preview, Xodo, Android) render identically!
-  const gsDict = doc.context.obj({
+  const gsProps = {
     Type: PDFName.of('ExtGState'),
     CA: opacity,
     ca: opacity
-  });
+  };
+  if (isHl) gsProps.BM = PDFName.of('Multiply');
+  const gsDict = doc.context.obj(gsProps);
   const resources = doc.context.obj({
     ExtGState: doc.context.obj({ GS0: doc.context.register(gsDict) })
   });

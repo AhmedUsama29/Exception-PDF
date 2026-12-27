@@ -349,6 +349,10 @@ body.immersive-mode #viewport {
   pointer-events: none;
 }
 
+#viewport:not(.invert-pages) .pdf-page-wrapper canvas.ink-canvas {
+  mix-blend-mode: multiply;
+}
+
 #viewport.tool-pen canvas.ink-canvas,
 #viewport.tool-hl canvas.ink-canvas,
 #viewport.tool-eraser canvas.ink-canvas,
