@@ -385,8 +385,9 @@
       <!-- Secondary Split Screen Pane -->
       <section id="split-pane" class="hidden">
         <div class="split-header">
-          <span class="split-title">Split View</span>
+          <span class="split-title" id="split-title-drag" draggable="true" title="Drag up to tab bar to move back">Split View</span>
           <div class="split-header-actions">
+            <button id="split-to-tabs" class="split-hdr-btn hidden" type="button" title="Move back to top tabs">↑ To Tabs</button>
             <button id="split-open-pdf" class="split-hdr-btn" type="button">Open PDF</button>
             <button id="split-new-nb" class="split-hdr-btn" type="button">+ Notebook</button>
             <button id="split-close" class="icon-btn" type="button" title="Close Split Screen">✕</button>
