@@ -86,7 +86,7 @@ const state = {
   groups: [], // { id, name, color, collapsed }
   readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
   bookmarks: {}, // { [lowercasePath]: [{ pageNum, pageKey, label, createdAt }] }
-  reminder: { enabled: true, intervalMin: 5, message: 'صلي على النبي' },
+  reminder: { enabled: true, intervalMin: 5, message: 'صلي على النبي', sound: true },
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -146,6 +146,7 @@ const el = {
   popoverReminder: document.getElementById('popover-reminder'),
   rmClose: document.getElementById('rm-close'),
   rmEnabled: document.getElementById('rm-enabled'),
+  rmSound: document.getElementById('rm-sound'),
   rmInterval: document.getElementById('rm-interval'),
   rmMessage: document.getElementById('rm-message'),
   rmSaveBtn: document.getElementById('rm-save-btn'),
@@ -5678,10 +5679,37 @@ el.tmToggleBtn?.addEventListener('click', () => {
 let reminderIntervalId = null;
 let reminderHideTimer = null;
 
-function showReminderBanner(msg) {
+function playReminderChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const playTone = (freq, start, dur, peak) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.03);
+    };
+    playTone(587.33, now, 0.28, 0.14);        // D5
+    playTone(880.0, now + 0.14, 0.42, 0.12);  // A5
+    setTimeout(() => ctx.close().catch(() => {}), 900);
+  } catch {}
+}
+
+function showReminderBanner(msg, playSoundOverride) {
   if (!el.reminderBanner) return;
   el.reminderBannerText.textContent = msg || state.reminder.message || 'صلي على النبي';
   el.reminderBanner.classList.remove('hidden');
+  const shouldPlay = typeof playSoundOverride === 'boolean' ? playSoundOverride : (state.reminder?.sound !== false);
+  if (shouldPlay) playReminderChime();
   clearTimeout(reminderHideTimer);
   reminderHideTimer = setTimeout(() => el.reminderBanner.classList.add('hidden'), 7000);
 }
@@ -5706,6 +5734,7 @@ el.btnReminder?.addEventListener('click', (e) => {
   e.stopPropagation();
   closePopovers();
   el.rmEnabled.checked = !!state.reminder.enabled;
+  if (el.rmSound) el.rmSound.checked = state.reminder.sound !== false;
   el.rmInterval.value = String(state.reminder.intervalMin || 5);
   el.rmMessage.value = state.reminder.message || 'صلي على النبي';
   el.popoverReminder.style.top = '82px';
@@ -5714,11 +5743,13 @@ el.btnReminder?.addEventListener('click', (e) => {
 });
 el.rmClose?.addEventListener('click', () => el.popoverReminder.classList.add('hidden'));
 el.rmTestBtn?.addEventListener('click', () => {
-  showReminderBanner(el.rmMessage.value.trim() || 'صلي على النبي');
+  const testSound = el.rmSound ? !!el.rmSound.checked : (state.reminder?.sound !== false);
+  showReminderBanner(el.rmMessage.value.trim() || 'صلي على النبي', testSound);
 });
 el.rmSaveBtn?.addEventListener('click', () => {
   state.reminder = {
     enabled: !!el.rmEnabled.checked,
+    sound: el.rmSound ? !!el.rmSound.checked : true,
     intervalMin: Math.max(1, parseInt(el.rmInterval.value, 10) || 5),
     message: el.rmMessage.value.trim() || 'صلي على النبي'
   };
@@ -6003,6 +6034,7 @@ async function init() {
     if (cfg.reminder && typeof cfg.reminder === 'object') {
       state.reminder = {
         enabled: !!cfg.reminder.enabled,
+        sound: typeof cfg.reminder.sound === 'boolean' ? cfg.reminder.sound : true,
         intervalMin: Math.max(1, parseInt(cfg.reminder.intervalMin, 10) || 5),
         message: String(cfg.reminder.message || 'صلي على النبي')
       };
