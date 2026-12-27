@@ -3357,7 +3357,7 @@ el.btnMore?.addEventListener('click', (e) => {
   el.popoverMore.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
   el.popoverMore.classList.remove('hidden');
 });
-el.popoverMore?.querySelectorAll('.more-item').forEach((btn) => {
+el.popoverMore?.querySelectorAll('.more-item, .more-quick-btn').forEach((btn) => {
   btn.addEventListener('click', () => el.popoverMore.classList.add('hidden'));
 });
 
