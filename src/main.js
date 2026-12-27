@@ -1160,19 +1160,31 @@ ipcMain.handle('read-pdf-file', async (_event, rawPath) => {
       bytesBuffer = fs.readFileSync(resolved);
     }
 
-    // Check standard ISO PDF annotations (/Ink, /Highlight, /FreeText) from ANY PDF viewer (Edge, Chrome, Adobe, Xodo, Exception PDF)
-    // Fallback to previous ExceptionPDF embedded JSON if opened from an older v1.0.12 pre-release file.
-    if (!loadedFromLocalMeta) {
-      const std = await extractStandardAnnotations(bytesBuffer);
-      if (std) {
-        bytesBuffer = std.cleanBytes;
-        annotations = std.annotations;
-      } else {
-        const embedded = await extractEmbeddedAnnotations(bytesBuffer);
-        if (embedded) {
-          bytesBuffer = embedded.cleanBytes;
-          annotations = embedded.annotations;
+    // ALWAYS check standard ISO PDF annotations (/Ink, /Highlight, /FreeText) from ANY PDF viewer (Edge, Chrome, Adobe, Xodo, Word, Exception PDF).
+    // Even if loaded from a legacy local base-pdfs cache, strip & import any unstripped /Annots so the eraser can ALWAYS erase them!
+    const std = await extractStandardAnnotations(bytesBuffer);
+    if (std) {
+      bytesBuffer = std.cleanBytes;
+      if (loadedFromLocalMeta) {
+        // Merge imported strokes/texts from legacy base-pdf with local meta annotations
+        for (const [k, v] of Object.entries(std.annotations)) {
+          if (!annotations[k]) {
+            annotations[k] = { strokes: v.strokes || [], texts: v.texts || [] };
+          } else {
+            annotations[k].strokes = [...(v.strokes || []), ...(annotations[k].strokes || [])];
+            annotations[k].texts = [...(v.texts || []), ...(annotations[k].texts || [])];
+          }
         }
+        // Permanently clean the legacy base-pdf cache on disk so it never doubles or slows future opens
+        try { fs.writeFileSync(basePath, std.cleanBytes); } catch {}
+      } else {
+        annotations = std.annotations;
+      }
+    } else if (!loadedFromLocalMeta) {
+      const embedded = await extractEmbeddedAnnotations(bytesBuffer);
+      if (embedded) {
+        bytesBuffer = embedded.cleanBytes;
+        annotations = embedded.annotations;
       }
     }
 
