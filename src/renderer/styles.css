@@ -1829,6 +1829,19 @@ body.pc-fullscreen #btn-fs-hide-tb {
   user-select: none;
 }
 
+.pdf-page-wrapper canvas.hl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+}
+
+#viewport:not(.invert-pages) .pdf-page-wrapper canvas.hl-canvas {
+  mix-blend-mode: multiply;
+}
+
 .pdf-page-wrapper canvas.ink-canvas {
   position: absolute;
   inset: 0;
@@ -1836,10 +1849,6 @@ body.pc-fullscreen #btn-fs-hide-tb {
   height: 100%;
   z-index: 4;
   touch-action: none;
-}
-
-#viewport:not(.invert-pages) .pdf-page-wrapper canvas.ink-canvas {
-  mix-blend-mode: multiply;
 }
 
 #viewport.mode-text .pdf-page-wrapper canvas.ink-canvas {

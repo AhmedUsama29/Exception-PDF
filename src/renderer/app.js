@@ -1575,6 +1575,15 @@ async function renderActiveTab({ anchor = null } = {}) {
       pdfTextLayer.style.setProperty('--scale-factor', String(effectiveScale));
     }
 
+    const hlCanvas = document.createElement('canvas');
+    hlCanvas.className = 'hl-canvas';
+    hlCanvas.dataset.page = String(pageNum);
+    hlCanvas.dataset.pageKey = pageKey;
+    hlCanvas.width = Math.floor(cssW * dpr);
+    hlCanvas.height = Math.floor(cssH * dpr);
+    hlCanvas.style.width = `${cssW}px`;
+    hlCanvas.style.height = `${cssH}px`;
+
     const inkCanvas = document.createElement('canvas');
     inkCanvas.className = 'ink-canvas';
     inkCanvas.dataset.page = String(pageNum);
@@ -1592,6 +1601,7 @@ async function renderActiveTab({ anchor = null } = {}) {
     wrapper.appendChild(pdfCanvas);
     if (pdfTextLayer) wrapper.appendChild(pdfTextLayer);
     wrapper.appendChild(imagesLayer);
+    wrapper.appendChild(hlCanvas);
     wrapper.appendChild(inkCanvas);
     wrapper.appendChild(textLayer);
 
@@ -1813,10 +1823,25 @@ function redrawPageOverlay(tab, pageKey, inkCanvas, textLayer) {
   const h = inkCanvas.height;
   ctx.clearRect(0, 0, w, h);
 
+  const hlCanvas = inkCanvas.parentElement?.querySelector('canvas.hl-canvas');
+  let hlCtx = null;
+  if (hlCanvas) {
+    if (hlCanvas.width !== w || hlCanvas.height !== h) {
+      hlCanvas.width = w;
+      hlCanvas.height = h;
+    }
+    hlCtx = hlCanvas.getContext('2d');
+    hlCtx.clearRect(0, 0, w, h);
+  }
+
   const pageAnn = tab.annotations[pageKey];
   if (pageAnn?.strokes) {
     for (const s of pageAnn.strokes) {
-      drawStrokeOnCanvas(ctx, s, w, h);
+      if (s.tool === 'highlighter' && hlCtx) {
+        drawStrokeOnCanvas(hlCtx, s, w, h);
+      } else {
+        drawStrokeOnCanvas(ctx, s, w, h);
+      }
     }
   }
 
@@ -2536,10 +2561,11 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
   const paintActiveStroke = () => {
     strokeRaf = null;
     if (!activeStroke || !strokeCacheCanvas) return;
-    const ctx = inkCanvas.getContext('2d');
-    ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+    const targetCanvas = (activeStroke.tool === 'highlighter' && inkCanvas.parentElement?.querySelector('canvas.hl-canvas')) || inkCanvas;
+    const ctx = targetCanvas.getContext('2d');
+    ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
     ctx.drawImage(strokeCacheCanvas, 0, 0);
-    drawStrokeOnCanvas(ctx, activeStroke, inkCanvas.width, inkCanvas.height);
+    drawStrokeOnCanvas(ctx, activeStroke, targetCanvas.width, targetCanvas.height);
   };
 
   const getNormCoords = (e) => {
@@ -2613,14 +2639,15 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
     }
 
     if (effectiveTool === 'pen' || effectiveTool === 'highlighter') {
-      // Cache all already-committed strokes ONCE before drawing starts -> zero lag & zero DOM rebuild!
+      const isHl = effectiveTool === 'highlighter';
+      const targetCanvas = (isHl && inkCanvas.parentElement?.querySelector('canvas.hl-canvas')) || inkCanvas;
+      // Cache all already-committed strokes on THAT layer ONCE before drawing starts -> zero lag!
       strokeCacheCanvas = document.createElement('canvas');
-      strokeCacheCanvas.width = inkCanvas.width;
-      strokeCacheCanvas.height = inkCanvas.height;
-      strokeCacheCanvas.getContext('2d').drawImage(inkCanvas, 0, 0);
+      strokeCacheCanvas.width = targetCanvas.width;
+      strokeCacheCanvas.height = targetCanvas.height;
+      strokeCacheCanvas.getContext('2d').drawImage(targetCanvas, 0, 0);
 
       pushUndo(tab);
-      const isHl = effectiveTool === 'highlighter';
       const isPen = e.pointerType === 'pen';
       const hasPressure = !isHl && isPen && e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.02;
       const stroke = {
@@ -2723,9 +2750,10 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
             d.style.opacity = String(activeStroke.opacity);
             preview.appendChild(d);
           }
-          if (strokeCacheCanvas) {
-            const ctx = inkCanvas.getContext('2d');
-            ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+          const hlTarget = inkCanvas.parentElement?.querySelector('canvas.hl-canvas');
+          if (strokeCacheCanvas && hlTarget) {
+            const ctx = hlTarget.getContext('2d');
+            ctx.clearRect(0, 0, hlTarget.width, hlTarget.height);
             ctx.drawImage(strokeCacheCanvas, 0, 0);
           }
           return;

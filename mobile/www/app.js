@@ -366,8 +366,24 @@ function redrawPageInk(tab, pageNum, inkCanvas) {
   if (!inkCanvas || inkCanvas.width <= 0 || inkCanvas.height <= 0) return;
   const ctx = inkCanvas.getContext('2d');
   ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  const hlCanvas = inkCanvas.parentElement?.querySelector('canvas.hl-canvas');
+  let hlCtx = null;
+  if (hlCanvas) {
+    if (hlCanvas.width !== inkCanvas.width || hlCanvas.height !== inkCanvas.height) {
+      hlCanvas.width = inkCanvas.width;
+      hlCanvas.height = inkCanvas.height;
+    }
+    hlCtx = hlCanvas.getContext('2d');
+    hlCtx.clearRect(0, 0, hlCanvas.width, hlCanvas.height);
+  }
   const ann = getPageAnn(tab, pageNum);
-  for (const s of ann.strokes) drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
+  for (const s of ann.strokes) {
+    if ((s.tool === 'hl' || s.tool === 'highlighter') && hlCtx) {
+      drawStroke(hlCtx, s, hlCanvas.width, hlCanvas.height);
+    } else {
+      drawStroke(ctx, s, inkCanvas.width, inkCanvas.height);
+    }
+  }
 }
 
 function redrawPageNotes(tab, pageNum, notesLayer, inkCanvas) {
@@ -639,6 +655,12 @@ async function renderPdf({ anchor = null } = {}) {
     const notesLayer = document.createElement('div');
     notesLayer.className = 'notes-layer';
     wrap.appendChild(notesLayer);
+
+    const hlCanvas = document.createElement('canvas');
+    hlCanvas.className = 'hl-canvas';
+    hlCanvas.width = 0;
+    hlCanvas.height = 0;
+    wrap.appendChild(hlCanvas);
 
     const inkCanvas = document.createElement('canvas');
     inkCanvas.className = 'ink-canvas';
