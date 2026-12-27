@@ -554,7 +554,7 @@ function setTool(nextTool, { toggle = false, silent = false } = {}) {
 
   el.penColorDot.style.background = state.penColor;
   el.hlColorDot.style.background = state.hlColor;
-  el.eraserColorDot.style.background = state.eraserColor;
+  if (el.eraserColorDot) el.eraserColorDot.style.background = state.eraserColor;
   el.textColorDot.style.background = state.textColor;
   updatePenCursor();
   updateHlCursor();
@@ -641,15 +641,17 @@ function renderPalettes() {
     saveConfig();
   });
 
-  buildSwatches(el.eraserColors, ERASER_PALETTE, state.eraserColor, (c) => {
-    state.eraserColor = c;
-    el.eraserColorDot.style.background = c;
-    el.eraserCustomColor.value = c;
-    updateEraserCursorStyle();
-    setTool('eraser', { silent: true });
-    renderPalettes();
-    saveConfig();
-  });
+  if (el.eraserColors) {
+    buildSwatches(el.eraserColors, ERASER_PALETTE, state.eraserColor, (c) => {
+      state.eraserColor = c;
+      if (el.eraserColorDot) el.eraserColorDot.style.background = c;
+      if (el.eraserCustomColor) el.eraserCustomColor.value = c;
+      updateEraserCursorStyle();
+      setTool('eraser', { silent: true });
+      renderPalettes();
+      saveConfig();
+    });
+  }
 
   buildSwatches(el.textColors, TEXT_PALETTE, state.textColor, (c) => {
     state.textColor = c;
@@ -662,7 +664,7 @@ function renderPalettes() {
 
   el.penCustomColor.value = state.penColor;
   el.hlCustomColor.value = state.hlColor;
-  el.eraserCustomColor.value = state.eraserColor;
+  if (el.eraserCustomColor) el.eraserCustomColor.value = state.eraserColor;
   el.textCustomColor.value = state.textColor;
 
   el.penSize.value = state.penWidth;
@@ -3953,9 +3955,9 @@ el.hlCustomColor.addEventListener('input', () => {
   renderPalettes();
   saveConfig();
 });
-el.eraserCustomColor.addEventListener('input', () => {
+el.eraserCustomColor?.addEventListener('input', () => {
   state.eraserColor = el.eraserCustomColor.value;
-  el.eraserColorDot.style.background = state.eraserColor;
+  if (el.eraserColorDot) el.eraserColorDot.style.background = state.eraserColor;
   updateEraserCursorStyle();
   renderPalettes();
   saveConfig();

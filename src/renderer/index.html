@@ -125,11 +125,10 @@
 
         <div class="tool-split">
           <button id="tool-eraser" class="tb-btn tool-btn" data-tool="eraser" title="Eraser (E) — Locks scroll & erases strokes. Press again to return to Scroll">
-            <span class="tool-color-dot" id="eraser-color-dot" style="background:#ef4444"></span>
             <svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="m11.7 3.3 5 5a1.5 1.5 0 0 1 0 2.1L10.1 17H5.5L2.3 13.8a1.5 1.5 0 0 1 0-2.1l7.3-8.4a1.5 1.5 0 0 1 2.1 0ZM6.2 15.5h3.2l2.1-2.1-4.9-4.9-3.2 3.7a.5.5 0 0 0 0 .7l2.8 2.6ZM10 15.5h7V17h-7v-1.5Z"/></svg>
             <span class="tb-label">Erase</span>
           </button>
-          <button id="btn-eraser-options" class="tb-btn tb-caret" title="Eraser size & cursor color">▾</button>
+          <button id="btn-eraser-options" class="tb-btn tb-caret" title="Eraser size">▾</button>
         </div>
 
         <div class="tool-split">
@@ -226,13 +225,7 @@
     </div>
 
     <div id="popover-eraser" class="tool-popover hidden">
-      <div class="pop-label">Eraser Color (Ring Preview)</div>
-      <div class="color-grid" id="eraser-colors"></div>
-      <label class="custom-color-row">
-        <span>Custom color</span>
-        <input type="color" id="eraser-custom-color" value="#ef4444" />
-      </label>
-      <div class="pop-label">Size <span id="eraser-size-val">18px</span></div>
+      <div class="pop-label">Eraser Size <span id="eraser-size-val">18px</span></div>
       <input type="range" id="eraser-size" min="6" max="56" step="1" value="18" />
     </div>
 
