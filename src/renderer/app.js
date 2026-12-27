@@ -944,6 +944,8 @@ function createTabEl(tab) {
     droppedOnTabBar = false;
     item.dataset.dragging = '1';
     item.classList.add('is-dragging');
+    // Prevent split iframe from swallowing dragover/drop events while dragging a tab!
+    if (el.splitFrame) el.splitFrame.style.pointerEvents = 'none';
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', tab.id);
   });
@@ -1017,8 +1019,24 @@ function createTabEl(tab) {
     droppedOnTabBar = false;
     delete item.dataset.dragging;
     item.classList.remove('is-dragging');
+    if (el.splitFrame) el.splitFrame.style.pointerEvents = '';
+    el.splitPane?.classList.remove('split-drop-active');
     clearTabDropIndicators();
     if (wasDroppedInBar) return;
+
+    // Fallback safety: if released directly over the open Split Screen pane, open it there (never detach into a new window!)
+    if (el.splitPane && !el.splitPane.classList.contains('hidden')) {
+      const sr = el.splitPane.getBoundingClientRect();
+      if (e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom) {
+        if (tab.path) {
+          sendToSplit({ type: 'split-open-pdf', path: tab.path });
+          showToast(`Opened "${tab.name}" in Split View`);
+        } else if (tab.isNotebook) {
+          sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
+        }
+        return;
+      }
+    }
 
     // Only tear out if dragged clearly outside the tab bar / sidebar or outside the window bounds
     const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
