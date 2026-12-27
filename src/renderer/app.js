@@ -3358,6 +3358,7 @@ el.btnMore?.addEventListener('click', (e) => {
   el.popoverMore.classList.remove('hidden');
 });
 el.popoverMore?.querySelectorAll('.more-item, .more-quick-btn').forEach((btn) => {
+  if (btn.id === 'btn-invert-pdf' || btn.id === 'btn-theme') return;
   btn.addEventListener('click', () => el.popoverMore.classList.add('hidden'));
 });
 
