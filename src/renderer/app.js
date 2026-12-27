@@ -1913,10 +1913,10 @@ function updatePenCursor() {
 
 function updateHlCursor() {
   const c = state.hlColor || '#facc15';
-  const op = Math.max(0.28, Math.min(0.9, state.hlOpacity || 0.48));
-  // Realistic angled highlighter chisel marker cursor with hotspot at bottom-left tip!
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><g transform="rotate(-38 12 14)"><rect x="9" y="2" width="8" height="14" rx="2" fill="#27272a" stroke="#ffffff" stroke-opacity="0.85" stroke-width="1"/><rect x="9.5" y="15" width="7" height="5" rx="1" fill="${c}" fill-opacity="${op}" stroke="${c}" stroke-width="1"/></g><circle cx="4" cy="21" r="1.5" fill="${c}" fill-opacity="0.95" stroke="#18181b" stroke-width="0.6"/></svg>`;
-  const uri = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 21, text`;
+  const op = Math.max(0.55, Math.min(0.95, state.hlOpacity || 0.48));
+  // Clean minimal Microsoft Edge-style highlighter bar cursor (no bulky marker drawing)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="24" viewBox="0 0 16 24"><rect x="5" y="2" width="6" height="20" rx="2" fill="${c}" fill-opacity="${op}" stroke="#18181b" stroke-opacity="0.55" stroke-width="1"/></svg>`;
+  const uri = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 8 12, text`;
   el.viewport.style.setProperty('--hl-cursor', uri);
 }
 
