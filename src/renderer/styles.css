@@ -1879,6 +1879,13 @@ body.pc-fullscreen #btn-fs-hide-tb {
   user-select: text;
   cursor: move;
   border: 1px dashed transparent;
+  unicode-bidi: plaintext;
+}
+
+.text-note .note-content {
+  unicode-bidi: plaintext;
+  display: inline-block;
+  min-width: 100%;
 }
 
 .text-note:hover,

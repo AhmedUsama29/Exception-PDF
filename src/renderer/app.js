@@ -1827,6 +1827,7 @@ function redrawPageOverlay(tab, pageKey, inkCanvas, textLayer) {
     pageAnn.texts.forEach((t, idx) => {
       const note = document.createElement('div');
       note.className = 'text-note';
+      note.setAttribute('dir', 'auto');
       note.style.left = `${t.x * cssW}px`;
       note.style.top = `${t.y * cssH}px`;
       note.style.color = t.color || '#111827';
@@ -1834,6 +1835,7 @@ function redrawPageOverlay(tab, pageKey, inkCanvas, textLayer) {
 
       const content = document.createElement('span');
       content.className = 'note-content';
+      content.setAttribute('dir', 'auto');
       content.textContent = t.text;
       content.contentEditable = 'true';
       content.spellcheck = false;
@@ -3140,10 +3142,16 @@ function renderTextNoteToPng(t, basePageW = 700, basePageH = 900) {
   ctx.font = `500 ${fontSize}px "Segoe UI", Arial, sans-serif`;
   ctx.fillStyle = t.color || '#111827';
   ctx.textBaseline = 'top';
-  ctx.direction = isRtl ? 'rtl' : 'ltr';
-  ctx.textAlign = isRtl ? 'right' : 'left';
+  // Detect direction per line from the first strong character (Unicode plaintext BiDi rule)
+  const isLineRtl = (ln) => {
+    const m = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0590-\u05FFA-Za-z]/.exec(ln || '');
+    return m ? /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0590-\u05FF]/.test(m[0]) : isRtl;
+  };
   lines.forEach((ln, idx) => {
-    const x = isRtl ? cssW - padX : padX;
+    const lineRtl = isLineRtl(ln);
+    ctx.direction = lineRtl ? 'rtl' : 'ltr';
+    ctx.textAlign = lineRtl ? 'right' : 'left';
+    const x = lineRtl ? cssW - padX : padX;
     ctx.fillText(ln, x, padY + idx * lineH);
   });
 

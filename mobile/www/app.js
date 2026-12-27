@@ -377,6 +377,7 @@ function redrawPageNotes(tab, pageNum, notesLayer, inkCanvas) {
   ann.texts.forEach((t, idx) => {
     const box = document.createElement('div');
     box.className = 'm-text-note';
+    box.setAttribute('dir', 'auto');
     box.contentEditable = 'true';
     box.textContent = t.text;
     box.style.left = `${t.x * 100}%`;
