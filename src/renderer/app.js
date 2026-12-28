@@ -1552,6 +1552,7 @@ function closeTab(tabId) {
     el.closeModalMsg.textContent = `"${tab.name}" has unsaved changes. Would you like to save before closing this tab?`;
     el.closeDiscardBtn.textContent = 'Discard';
     el.closeKeepBtn.textContent = 'Cancel';
+    el.closeKeepBtn.classList.remove('hidden');
     el.closeSaveBtn.textContent = 'Save & Close';
     el.closeModal.classList.remove('hidden');
     return;
@@ -6036,7 +6037,7 @@ window.api.onRequestCloseCheck(async () => {
   if (IS_SPLIT_MODE) return;
   pendingCloseTabId = null;
   el.closeDiscardBtn.textContent = 'Discard Changes';
-  el.closeKeepBtn.textContent = 'Keep in Session';
+  el.closeKeepBtn.classList.add('hidden');
   el.closeSaveBtn.textContent = 'Save & Close';
   const dirtyTabs = state.tabs.filter((t) => t.dirty);
   if (dirtyTabs.length === 0) {
@@ -6045,7 +6046,7 @@ window.api.onRequestCloseCheck(async () => {
     return;
   }
   const names = dirtyTabs.map((t) => `"${t.name}"`).join(', ');
-  el.closeModalMsg.textContent = `You have unsaved changes in ${dirtyTabs.length} file(s): ${names}. Save into the PDF, keep as an unsaved draft in your session, or discard changes?`;
+  el.closeModalMsg.textContent = `You have unsaved changes in ${dirtyTabs.length} file(s): ${names}. Save changes or discard before closing? (Your open tabs will be restored next time.)`;
   el.closeModal.classList.remove('hidden');
 });
 
