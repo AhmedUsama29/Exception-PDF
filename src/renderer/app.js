@@ -918,7 +918,7 @@ function createTabEl(tab) {
 
   const title = document.createElement('span');
   title.className = 'tab-title';
-  title.textContent = tab.name;
+  title.textContent = tab.splitPartner ? `◫ ${tab.name} | ${tab.splitPartner.name}` : tab.name;
   item.appendChild(title);
 
   if (tab.dirty) {
@@ -1518,9 +1518,15 @@ async function switchTab(tabId) {
   if (state.activeTabId === tabId) return;
   stopMomentum();
   saveCurrentScroll();
+  // Snapshot latest state of the outgoing tab's Split View partner (if any) before switching
+  const prevTab = getActiveTab();
+  if (!IS_SPLIT_MODE && prevTab?.splitPartner && el.splitFrame?.contentWindow && !el.splitPane?.classList.contains('hidden')) {
+    el.splitFrame.contentWindow.postMessage({ type: 'split-snapshot-state', ownerTabId: prevTab.id }, '*');
+  }
   state.activeTabId = tabId;
   renderTabs();
   await renderActiveTab();
+  if (!IS_SPLIT_MODE) syncActiveTabSplitView(getActiveTab());
   saveConfig();
 }
 
@@ -1586,7 +1592,7 @@ async function renderActiveTab({ anchor = null } = {}) {
   el.addressInput.value = tab.path;
   updateVtabsWindowTitle();
   if (IS_SPLIT_MODE && window.parent !== window) {
-    window.parent.postMessage({ type: 'split-active-title', name: tab.name }, '*');
+    window.parent.postMessage({ type: 'split-active-title', name: tab.name, path: tab.path, isNotebook: !!tab.isNotebook }, '*');
   }
   tab.numPages = tab.pagePlan.length;
   el.pageCount.textContent = String(tab.numPages);
@@ -5425,11 +5431,67 @@ function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
   }
 }
 
+let loadedSplitKey = '';
+
+function syncActiveTabSplitView(tab) {
+  if (IS_SPLIT_MODE || !el.splitPane || !el.splitResizer || !el.btnSplit) return;
+  const splitToTabsBtn = document.getElementById('split-to-tabs');
+  const st = el.splitPane.querySelector('.split-title');
+  const partner = tab?.splitPartner || null;
+
+  if (!partner) {
+    el.splitPane.classList.add('hidden');
+    el.splitResizer.classList.add('hidden');
+    el.btnSplit.classList.remove('active');
+    return;
+  }
+
+  ensureSplitFrameLoaded();
+  el.splitPane.classList.remove('hidden');
+  el.splitResizer.classList.remove('hidden');
+  el.btnSplit.classList.add('active');
+  if (st) st.textContent = partner.name || 'Split View';
+  splitToTabsBtn?.classList.remove('hidden');
+  el.splitOpenPdf?.classList.add('hidden');
+  el.splitNewNb?.classList.add('hidden');
+
+  const key = `${tab.id}::${partner.path || partner.name || 'nb'}`;
+  if (key !== loadedSplitKey) {
+    loadedSplitKey = key;
+    if (partner.path) {
+      sendToSplit({
+        type: 'split-open-pdf',
+        path: partner.path,
+        annotations: partner.annotations ? cloneAnnotations(partner.annotations) : undefined,
+        pagePlan: Array.isArray(partner.pagePlan) ? JSON.parse(JSON.stringify(partner.pagePlan)) : undefined,
+        zoom: partner.zoom,
+        dirty: !!partner.dirty
+      });
+    } else if (partner.isNotebook) {
+      sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
+    }
+  }
+}
+
+function ensureSplitFrameLoaded() {
+  if (!el.splitFrame) return;
+  if (!el.splitFrame.src || el.splitFrame.src === 'about:blank' || !el.splitFrame.src.includes('split=1')) {
+    el.splitFrame.addEventListener('load', () => {
+      splitFrameReady = true;
+      el.splitFrame.contentWindow.postMessage({ type: 'split-set-theme', theme: state.theme, invertPdf: state.invertPdf }, '*');
+      syncToolToSplit();
+      flushSplitQueue();
+    }, { once: true });
+    el.splitFrame.src = 'index.html?split=1';
+  }
+}
+
 function closeSplitScreen() {
   if (IS_SPLIT_MODE) return;
+  const active = getActiveTab();
   const splitToTabsBtn = document.getElementById('split-to-tabs');
-  // If a PDF is open in the right split pane, move it back to top tabs when closing Split View!
-  if (splitToTabsBtn && !splitToTabsBtn.classList.contains('hidden') && el.splitFrame?.contentWindow) {
+  // If a PDF is paired in the right split pane, move it back to top tabs when closing Split View!
+  if ((active?.splitPartner || (splitToTabsBtn && !splitToTabsBtn.classList.contains('hidden'))) && el.splitFrame?.contentWindow) {
     el.splitFrame.contentWindow.postMessage({ type: 'split-request-return-tab' }, '*');
     return;
   }
@@ -5440,36 +5502,38 @@ function closeSplitScreen() {
 
 async function moveTabIntoSplit(tab) {
   if (!tab || IS_SPLIT_MODE) return;
-  if (tab.path) {
-    sendToSplit({
-      type: 'split-open-pdf',
-      path: tab.path,
-      annotations: cloneAnnotations(tab.annotations),
-      pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
-      zoom: tab.zoom,
-      dirty: !!tab.dirty
-    });
-  } else if (tab.isNotebook) {
-    sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
-  } else {
-    return;
+  // Choose the host (left) tab: active tab if different, otherwise first remaining tab
+  let hostTab = getActiveTab();
+  if (!hostTab || hostTab.id === tab.id) {
+    hostTab = state.tabs.find((t) => t.id !== tab.id) || null;
   }
+  if (!hostTab) return;
 
-  // Close the tab from the top bar so it lives ONLY in Split View (keep at least 1 tab on left!)
+  const partnerData = {
+    path: tab.path,
+    name: tab.name,
+    isNotebook: !!tab.isNotebook,
+    zoom: tab.zoom,
+    annotations: cloneAnnotations(tab.annotations),
+    pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
+    dirty: !!tab.dirty
+  };
+
+  // Close the dragged tab from the top bar so it lives ONLY paired inside Split View!
   if (state.tabs.length > 1) {
     const idx = state.tabs.findIndex((t) => t.id === tab.id);
-    if (idx !== -1) {
-      state.tabs.splice(idx, 1);
-      cleanupEmptyGroups();
-      if (state.activeTabId === tab.id) {
-        state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
-      }
-      renderTabs();
-      await renderActiveTab();
-      saveConfig();
-    }
+    if (idx !== -1) state.tabs.splice(idx, 1);
+    cleanupEmptyGroups();
   }
-  showToast(`Moved "${tab.name}" to Split View`);
+
+  hostTab.splitPartner = partnerData;
+  state.activeTabId = hostTab.id;
+  loadedSplitKey = '';
+  renderTabs();
+  await renderActiveTab();
+  syncActiveTabSplitView(hostTab);
+  saveConfig();
+  showToast(`Paired "${tab.name}" with "${hostTab.name}"`);
 }
 
 function requestMoveSplitBackToTabs() {
@@ -5515,6 +5579,23 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
       splitToTabsBtn?.classList.toggle('hidden', !hasDoc);
       el.splitOpenPdf?.classList.toggle('hidden', hasDoc);
       el.splitNewNb?.classList.toggle('hidden', hasDoc);
+      const active = getActiveTab();
+      if (hasDoc && active && !active.splitPartner && msg.path) {
+        active.splitPartner = { path: msg.path, name: msg.name, isNotebook: !!msg.isNotebook, zoom: 1.15 };
+        loadedSplitKey = `${active.id}::${msg.path}`;
+        renderTabs();
+      }
+    } else if (msg.type === 'split-snapshot-reply') {
+      const owner = state.tabs.find((t) => t.id === msg.ownerTabId);
+      if (owner?.splitPartner) {
+        owner.splitPartner = {
+          ...owner.splitPartner,
+          zoom: msg.zoom || owner.splitPartner.zoom,
+          annotations: msg.annotations || owner.splitPartner.annotations,
+          pagePlan: Array.isArray(msg.pagePlan) && msg.pagePlan.length ? msg.pagePlan : owner.splitPartner.pagePlan,
+          dirty: !!msg.dirty
+        };
+      }
     } else if (msg.type === 'split-focused' || msg.type === 'split-zoom-changed') {
       if (msg.type === 'split-focused') activeSplitSide = 'right';
       if ((msg.type === 'split-focused' || activeSplitSide === 'right') && typeof msg.zoom === 'number') {
@@ -5523,6 +5604,11 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
         el.fzVal.textContent = pct;
       }
     } else if (msg.type === 'split-return-tab') {
+      const active = getActiveTab();
+      if (active?.splitPartner) {
+        active.splitPartner = null;
+      }
+      loadedSplitKey = '';
       if (msg.path) {
         const existing = state.tabs.find((t) => t.path && t.path.toLowerCase() === msg.path.toLowerCase());
         if (existing) {
@@ -6182,7 +6268,23 @@ async function init() {
         }
         return;
       }
+      if (msg.type === 'split-snapshot-state') {
+        const cur = getActiveTab();
+        if (cur) {
+          window.parent.postMessage({
+            type: 'split-snapshot-reply',
+            ownerTabId: msg.ownerTabId,
+            zoom: cur.zoom,
+            annotations: cloneAnnotations(cur.annotations),
+            pagePlan: JSON.parse(JSON.stringify(cur.pagePlan || [])),
+            dirty: !!cur.dirty
+          }, '*');
+        }
+        return;
+      }
       if (msg.type === 'split-open-pdf' && msg.path) {
+        state.tabs = [];
+        state.activeTabId = null;
         const opened = await openPdfPath(msg.path, { zoom: msg.zoom || 1.15, activate: true });
         if (opened && msg.annotations) {
           opened.annotations = msg.annotations;
