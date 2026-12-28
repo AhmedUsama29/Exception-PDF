@@ -4220,6 +4220,7 @@ function toggleFullScreen(forceState) {
 }
 
 window.api.onFullScreenChanged?.((val) => {
+  if (IS_SPLIT_MODE) return;
   applyFullScreenClass(val);
 });
 
@@ -4803,6 +4804,7 @@ window.addEventListener('drop', async (e) => {
 
 let externalOpenChain = Promise.resolve();
 window.api.onOpenExternalFiles((files) => {
+  if (IS_SPLIT_MODE) return;
   externalOpenChain = externalOpenChain.then(async () => {
     const list = Array.isArray(files) ? files : [files];
     for (let i = 0; i < list.length; i++) {
