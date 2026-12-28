@@ -5987,7 +5987,7 @@ el.closeSaveBtn.onclick = async () => {
         await window.api.clearDraft(tab.path);
       }
     }
-    await saveConfig();
+    await saveConfig({ restoreSession: true });
   } finally {
     window.api.forceClose();
   }
@@ -6026,7 +6026,7 @@ el.closeDiscardBtn.onclick = async () => {
     for (const tab of state.tabs) {
       if (tab.path) await window.api.clearDraft(tab.path);
     }
-    await saveConfig();
+    await saveConfig({ restoreSession: true });
   } finally {
     window.api.forceClose();
   }
@@ -6040,7 +6040,7 @@ window.api.onRequestCloseCheck(async () => {
   el.closeSaveBtn.textContent = 'Save & Close';
   const dirtyTabs = state.tabs.filter((t) => t.dirty);
   if (dirtyTabs.length === 0) {
-    await saveConfig();
+    await saveConfig({ restoreSession: true });
     window.api.forceClose();
     return;
   }
