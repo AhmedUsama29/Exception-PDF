@@ -439,6 +439,10 @@ async function saveConfig({ restoreSession = false } = {}) {
   for (const t of state.tabs) {
     if (t.path) rememberReadingPosition(t);
   }
+  const openTabsList = restoreSession
+    ? state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom }))
+    : [];
+  const activeGroupIds = new Set(openTabsList.map((t) => t.groupId).filter(Boolean));
   const cfg = {
     theme: state.theme,
     invertPdf: state.invertPdf,
@@ -456,14 +460,12 @@ async function saveConfig({ restoreSession = false } = {}) {
     textColor: state.textColor,
     textSize: state.textSize,
     shortcuts: state.shortcuts,
-    groups: state.groups,
+    groups: restoreSession ? state.groups.filter((g) => activeGroupIds.has(g.id)) : [],
     readingPositions: state.readingPositions,
     bookmarks: state.bookmarks,
     reminder: state.reminder,
     restoreSession: !!restoreSession,
-    openTabs: restoreSession
-      ? state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom }))
-      : [],
+    openTabs: openTabsList,
     activePath: restoreSession ? (active?.path || null) : null
   };
   await window.api.saveConfig(cfg);
@@ -6268,6 +6270,9 @@ async function init() {
   const initialFiles = await window.api.getInitialFiles();
   const hasInitialFiles = Array.isArray(initialFiles) && initialFiles.length > 0;
   const shouldRestore = !!(cfg?.restoreSession && cfg?.openTabs?.length);
+  if (!shouldRestore) {
+    state.groups = [];
+  }
 
   if (shouldRestore) {
     for (const t of cfg.openTabs) {
