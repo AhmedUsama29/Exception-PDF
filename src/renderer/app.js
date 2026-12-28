@@ -794,10 +794,100 @@ function clearTabDropIndicators() {
   if (el.verticalTabsPane) el.verticalTabsPane.classList.remove('drop-ungroup');
 }
 
+function getSplitPair(tab) {
+  if (!tab?.splitPairId) return null;
+  const members = state.tabs.filter((t) => t.splitPairId === tab.splitPairId);
+  if (members.length < 2) {
+    for (const m of members) {
+      m.splitPairId = null;
+      m.splitSide = null;
+    }
+    return null;
+  }
+  const left = members.find((t) => t.splitSide === 'left') || members[0];
+  const right = members.find((t) => t.id !== left.id) || members[1];
+  left.splitSide = 'left';
+  right.splitSide = 'right';
+  return { pairId: tab.splitPairId, left, right };
+}
+
+function unpairSplit(pairId, { toast = null } = {}) {
+  if (!pairId) return;
+  const members = state.tabs.filter((t) => t.splitPairId === pairId);
+  for (const m of members) {
+    m.splitPairId = null;
+    m.splitSide = null;
+  }
+  loadedSplitKey = '';
+  const active = getActiveTab();
+  if (!active || !getSplitPair(active)) {
+    const st = el.splitPane?.querySelector('.split-title');
+    if (st) st.textContent = 'Split View';
+    document.getElementById('split-to-tabs')?.classList.add('hidden');
+    el.splitOpenPdf?.classList.remove('hidden');
+    el.splitNewNb?.classList.remove('hidden');
+    el.splitPane?.classList.add('hidden');
+    el.splitResizer?.classList.add('hidden');
+    el.btnSplit?.classList.remove('active');
+    activeSplitSide = 'left';
+  }
+  renderTabs();
+  saveConfig();
+  if (toast) showToast(toast);
+}
+
+async function pairTabsInSplit(leftTab, rightTab) {
+  if (!leftTab || !rightTab || leftTab.id === rightTab.id || IS_SPLIT_MODE) return;
+  if (leftTab.splitPairId) unpairSplit(leftTab.splitPairId);
+  if (rightTab.splitPairId) unpairSplit(rightTab.splitPairId);
+
+  const pairId = uid();
+  leftTab.splitPairId = pairId;
+  leftTab.splitSide = 'left';
+  rightTab.splitPairId = pairId;
+  rightTab.splitSide = 'right';
+  rightTab.groupId = leftTab.groupId || null;
+
+  moveTabRelative(rightTab, leftTab, 'after');
+  cleanupEmptyGroups();
+
+  state.activeTabId = leftTab.id;
+  activeSplitSide = 'left';
+  loadedSplitKey = '';
+  renderTabs();
+  await renderActiveTab();
+  syncActiveTabSplitView(leftTab);
+  saveConfig();
+  showToast(`Split Screen: "${leftTab.name}" + "${rightTab.name}"`);
+}
+
+function renderTabOrPair(container, tab, renderedSplitPairs) {
+  if (tab.splitPairId) {
+    if (renderedSplitPairs.has(tab.splitPairId)) return;
+    const pair = getSplitPair(tab);
+    if (pair) {
+      renderedSplitPairs.add(pair.pairId);
+      const wrap = document.createElement('div');
+      const isPairActive = state.activeTabId === pair.left.id || state.activeTabId === pair.right.id;
+      wrap.className = `split-tab-pair${isPairActive ? ' pair-active' : ''}`;
+      wrap.dataset.pairId = pair.pairId;
+      wrap.appendChild(createTabEl(pair.left));
+      const div = document.createElement('div');
+      div.className = 'split-pair-divider';
+      wrap.appendChild(div);
+      wrap.appendChild(createTabEl(pair.right));
+      container.appendChild(wrap);
+      return;
+    }
+  }
+  container.appendChild(createTabEl(tab));
+}
+
 function renderTabs() {
   el.tabsContainer.innerHTML = '';
 
   const renderedGroups = new Set();
+  const renderedSplitPairs = new Set();
 
   for (const tab of state.tabs) {
     if (tab.groupId) {
@@ -845,6 +935,7 @@ function renderTabs() {
           clearTabDropIndicators();
           const dragTab = state.tabs.find((t) => t.id === draggedTabId);
           if (!dragTab || dragTab.groupId === grp.id) return;
+          if (dragTab.splitPairId) unpairSplit(dragTab.splitPairId);
           dragTab.groupId = grp.id;
           grp.collapsed = false;
           cleanupEmptyGroups();
@@ -857,7 +948,7 @@ function renderTabs() {
 
         if (!grp.collapsed) {
           for (const gt of state.tabs.filter((t) => t.groupId === grp.id)) {
-            grpWrap.appendChild(createTabEl(gt));
+            renderTabOrPair(grpWrap, gt, renderedSplitPairs);
           }
         }
         el.tabsContainer.appendChild(grpWrap);
@@ -865,13 +956,13 @@ function renderTabs() {
       }
     }
 
-    el.tabsContainer.appendChild(createTabEl(tab));
+    renderTabOrPair(el.tabsContainer, tab, renderedSplitPairs);
   }
   updateSaveButtonState();
   updateVtabsWindowTitle();
 }
 
-// Allow dropping a grouped tab onto the empty tab strip / sidebar to remove it from its group
+// Allow dropping a grouped or split-paired tab onto the empty tab strip / sidebar to ungroup / unpair it
 (function wireTabStripUngroupDrop() {
   const targets = [document.getElementById('tab-strip'), el.verticalTabsPane].filter(Boolean);
   for (const strip of targets) {
@@ -882,7 +973,7 @@ function renderTabs() {
       if (!dragTab) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      if (dragTab.groupId) strip.classList.add('drop-ungroup');
+      if (dragTab.groupId || dragTab.splitPairId) strip.classList.add('drop-ungroup');
     });
     strip.addEventListener('dragleave', (e) => {
       if (!strip.contains(e.relatedTarget)) strip.classList.remove('drop-ungroup');
@@ -895,6 +986,11 @@ function renderTabs() {
       clearTabDropIndicators();
       const dragTab = state.tabs.find((t) => t.id === draggedTabId);
       if (!dragTab) return;
+      let msg = null;
+      if (dragTab.splitPairId) {
+        unpairSplit(dragTab.splitPairId);
+        msg = 'Removed from Split Screen';
+      }
       const idx = state.tabs.findIndex((t) => t.id === dragTab.id);
       if (idx !== -1) {
         const [moved] = state.tabs.splice(idx, 1);
@@ -903,8 +999,9 @@ function renderTabs() {
       if (dragTab.groupId) {
         dragTab.groupId = null;
         cleanupEmptyGroups();
-        showToast('Removed from group');
+        msg = msg || 'Removed from group';
       }
+      if (msg) showToast(msg);
       renderTabs();
       saveConfig();
     });
@@ -913,12 +1010,18 @@ function renderTabs() {
 
 function createTabEl(tab) {
   const item = document.createElement('div');
-  item.className = `tab-item${tab.id === state.activeTabId ? ' active' : ''}`;
+  const pair = tab.splitPairId ? getSplitPair(tab) : null;
+  const isPairActive = pair && (state.activeTabId === pair.left.id || state.activeTabId === pair.right.id);
+  const isSplitFocused = isPairActive && (
+    (tab.splitSide === 'left' && activeSplitSide !== 'right') ||
+    (tab.splitSide === 'right' && activeSplitSide === 'right')
+  );
+  item.className = `tab-item${!pair && tab.id === state.activeTabId ? ' active' : ''}${isSplitFocused ? ' split-focused' : ''}`;
   item.title = tab.path;
 
   const title = document.createElement('span');
   title.className = 'tab-title';
-  title.textContent = tab.splitPartner ? `◫ ${tab.name} | ${tab.splitPartner.name}` : tab.name;
+  title.textContent = tab.name;
   item.appendChild(title);
 
   if (tab.dirty) {
@@ -944,7 +1047,7 @@ function createTabEl(tab) {
     openTabContextMenu(e.clientX, e.clientY, tab);
   };
 
-  // Drag tab onto another tab to group (like Edge!), onto empty strip to ungroup,
+  // Drag tab onto another tab to group (like Edge!), onto empty strip to ungroup/unpair,
   // or downward out of the tab bar to pop it into a NEW standalone window!
   item.draggable = true;
   item.addEventListener('dragstart', (e) => {
@@ -952,6 +1055,7 @@ function createTabEl(tab) {
     droppedOnTabBar = false;
     item.dataset.dragging = '1';
     item.classList.add('is-dragging');
+    item.closest('.split-tab-pair')?.classList.add('is-unpairing');
     // Prevent split iframe from swallowing dragover/drop events while dragging a tab!
     if (el.splitFrame) el.splitFrame.style.pointerEvents = 'none';
     e.dataTransfer.effectAllowed = 'move';
@@ -970,7 +1074,7 @@ function createTabEl(tab) {
   item.addEventListener('dragleave', () => {
     item.classList.remove('drop-group-target', 'drop-insert-before', 'drop-insert-after');
   });
-  item.addEventListener('drop', (e) => {
+  item.addEventListener('drop', async (e) => {
     if (!draggedTabId || draggedTabId === tab.id) return;
     e.preventDefault();
     e.stopPropagation();
@@ -980,6 +1084,29 @@ function createTabEl(tab) {
 
     const dragTab = state.tabs.find((t) => t.id === draggedTabId);
     if (!dragTab) return;
+
+    // Dropped onto its own Split Screen partner -> swap Left & Right panes!
+    if (dragTab.splitPairId && dragTab.splitPairId === tab.splitPairId) {
+      const oldDragSide = dragTab.splitSide;
+      dragTab.splitSide = tab.splitSide;
+      tab.splitSide = oldDragSide;
+      const newLeft = dragTab.splitSide === 'left' ? dragTab : tab;
+      const newRight = dragTab.splitSide === 'right' ? dragTab : tab;
+      moveTabRelative(newRight, newLeft, 'after');
+      state.activeTabId = newLeft.id;
+      loadedSplitKey = '';
+      renderTabs();
+      await renderActiveTab();
+      syncActiveTabSplitView(newLeft);
+      saveConfig();
+      showToast('Swapped Split Screen sides');
+      return;
+    }
+
+    // Dragging a tab out of a Split Screen pair onto any other tab -> unpair it!
+    if (dragTab.splitPairId) {
+      unpairSplit(dragTab.splitPairId, { toast: 'Removed from Split Screen' });
+    }
 
     // Edge drop zones (left / right 28%): REORDER tabs cleanly without creating a group!
     if (zone === 'before' || zone === 'after') {
@@ -1006,20 +1133,8 @@ function createTabEl(tab) {
       }
     }
 
-    const grp = {
-      id: uid(),
-      name: 'Unnamed',
-      color: GROUP_COLORS[state.groups.length % GROUP_COLORS.length],
-      collapsed: false
-    };
-    state.groups.push(grp);
-    tab.groupId = grp.id;
-    dragTab.groupId = grp.id;
-    moveTabRelative(dragTab, tab, 'after');
-    cleanupEmptyGroups();
-    renderTabs();
-    saveConfig();
-    openGroupModal({ mode: 'edit', group: grp, selectAll: true });
+    // Open modal BEFORE creating the group so clicking Cancel does NOT create an Unnamed group!
+    openGroupModal({ mode: 'create-pair', tabIds: [tab.id, dragTab.id] });
   });
   item.addEventListener('dragend', async (e) => {
     const wasDroppedInBar = droppedOnTabBar;
@@ -1027,12 +1142,13 @@ function createTabEl(tab) {
     droppedOnTabBar = false;
     delete item.dataset.dragging;
     item.classList.remove('is-dragging');
+    document.querySelectorAll('.split-tab-pair.is-unpairing').forEach((n) => n.classList.remove('is-unpairing'));
     if (el.splitFrame) el.splitFrame.style.pointerEvents = '';
     el.splitPane?.classList.remove('split-drop-active');
     clearTabDropIndicators();
     if (wasDroppedInBar) return;
 
-    // Fallback safety: if released directly over the open Split Screen pane, move it there (never detach into a new window!)
+    // Fallback safety: if released directly over the open Split Screen pane, pair it there!
     if (el.splitPane && !el.splitPane.classList.contains('hidden')) {
       const sr = el.splitPane.getBoundingClientRect();
       if (e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom) {
@@ -1054,6 +1170,8 @@ function createTabEl(tab) {
          e.clientX < -20 ||
          e.clientX > window.innerWidth + 20);
     if (!droppedOutside) return;
+
+    if (tab.splitPairId) unpairSplit(tab.splitPairId);
 
     const payload = {
       path: tab.path,
@@ -1295,6 +1413,17 @@ el.groupModalSave.onclick = () => {
   if (groupModalCtx.mode === 'edit') {
     groupModalCtx.group.name = name;
     groupModalCtx.group.color = selectedGroupColor;
+  } else if (groupModalCtx.mode === 'create-pair' && Array.isArray(groupModalCtx.tabIds)) {
+    const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false };
+    state.groups.push(grp);
+    const [targetId, dragId] = groupModalCtx.tabIds;
+    const targetTab = state.tabs.find((t) => t.id === targetId);
+    const dragTab = state.tabs.find((t) => t.id === dragId);
+    if (targetTab) targetTab.groupId = grp.id;
+    if (dragTab) dragTab.groupId = grp.id;
+    if (targetTab && dragTab) moveTabRelative(dragTab, targetTab, 'after');
+    cleanupEmptyGroups();
+    showToast(`Created group "${grp.name}"`);
   } else {
     const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false };
     state.groups.push(grp);
@@ -1515,15 +1644,37 @@ function saveCurrentScroll() {
 }
 
 async function switchTab(tabId) {
-  if (state.activeTabId === tabId) return;
+  const targetTab = state.tabs.find((t) => t.id === tabId);
+  if (!targetTab) return;
+
+  const targetPair = !IS_SPLIT_MODE ? getSplitPair(targetTab) : null;
+  const effectiveLeftId = targetPair ? targetPair.left.id : tabId;
+  const desiredSide = targetPair && targetTab.id === targetPair.right.id ? 'right' : 'left';
+
+  // Clicking between the left and right tab of the SAME active split pair just shifts focus!
+  if (state.activeTabId === effectiveLeftId) {
+    if (!IS_SPLIT_MODE && targetPair) {
+      activeSplitSide = desiredSide;
+      const focusedTab = desiredSide === 'right' ? targetPair.right : targetPair.left;
+      const pct = `${Math.round((focusedTab.zoom || 1) * 100)}%`;
+      el.zoomInput.value = pct;
+      el.fzVal.textContent = pct;
+      syncActiveTabSplitView(targetPair.left);
+      renderTabs();
+    }
+    return;
+  }
+
   stopMomentum();
   saveCurrentScroll();
   // Snapshot latest state of the outgoing tab's Split View partner (if any) before switching
   const prevTab = getActiveTab();
-  if (!IS_SPLIT_MODE && prevTab?.splitPartner && el.splitFrame?.contentWindow && !el.splitPane?.classList.contains('hidden')) {
-    el.splitFrame.contentWindow.postMessage({ type: 'split-snapshot-state', ownerTabId: prevTab.id }, '*');
+  const prevPair = !IS_SPLIT_MODE ? getSplitPair(prevTab) : null;
+  if (!IS_SPLIT_MODE && prevPair && el.splitFrame?.contentWindow && !el.splitPane?.classList.contains('hidden')) {
+    el.splitFrame.contentWindow.postMessage({ type: 'split-snapshot-state', ownerTabId: prevPair.right.id }, '*');
   }
-  state.activeTabId = tabId;
+  state.activeTabId = effectiveLeftId;
+  activeSplitSide = desiredSide;
   renderTabs();
   await renderActiveTab();
   if (!IS_SPLIT_MODE) syncActiveTabSplitView(getActiveTab());
@@ -1538,6 +1689,9 @@ function finalizeCloseTab(tabId) {
     tab.scrollTop = el.viewport.scrollTop;
     tab.scrollLeft = el.viewport.scrollLeft;
   }
+  if (!IS_SPLIT_MODE && tab.splitPairId) {
+    unpairSplit(tab.splitPairId);
+  }
   rememberReadingPosition(tab);
   state.tabs.splice(idx, 1);
   cleanupEmptyGroups();
@@ -1546,6 +1700,7 @@ function finalizeCloseTab(tabId) {
   }
   renderTabs();
   renderActiveTab();
+  if (!IS_SPLIT_MODE) syncActiveTabSplitView(getActiveTab());
   saveConfig();
 }
 
@@ -4299,6 +4454,7 @@ el.viewport?.addEventListener('pointerdown', () => {
       el.zoomInput.value = pct;
       el.fzVal.textContent = pct;
     }
+    renderTabs();
   }
 }, true);
 
@@ -5418,7 +5574,7 @@ function ensureSplitFrameLoaded() {
   }
 }
 
-function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
+async function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
   if (IS_SPLIT_MODE) return;
   const wasHidden = el.splitPane.classList.contains('hidden');
   el.splitPane.classList.remove('hidden');
@@ -5429,10 +5585,24 @@ function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
 
   const active = getActiveTab();
   if (pdfPath) {
+    if (active) {
+      const opened = await openPdfPath(pdfPath, { activate: false });
+      if (opened) {
+        await pairTabsInSplit(active, opened);
+        return;
+      }
+    }
     sendToSplit({ type: 'split-open-pdf', path: pdfPath });
   } else if (notebookTemplate) {
+    if (active) {
+      const nb = await createNewNotebook(notebookTemplate);
+      if (nb) {
+        await pairTabsInSplit(active, nb);
+        return;
+      }
+    }
     sendToSplit({ type: 'split-new-notebook', template: notebookTemplate });
-  } else if (!active?.splitPartner) {
+  } else if (!getSplitPair(active)) {
     // Opening a fresh empty Split Screen for a tab with no partner yet: clear any previous tab's doc
     loadedSplitKey = '';
     const st = el.splitPane?.querySelector('.split-title');
@@ -5441,7 +5611,7 @@ function openSplitScreen({ pdfPath = null, notebookTemplate = null } = {}) {
     el.splitOpenPdf?.classList.remove('hidden');
     el.splitNewNb?.classList.remove('hidden');
     sendToSplit({ type: 'split-clear' });
-    if (wasHidden) showToast('Split Screen opened — pick a PDF or + Notebook');
+    if (wasHidden) showToast('Split Screen opened — drag a tab here or pick a PDF');
   } else if (wasHidden) {
     syncActiveTabSplitView(active);
   }
@@ -5453,7 +5623,8 @@ function syncActiveTabSplitView(tab) {
   if (IS_SPLIT_MODE || !el.splitPane || !el.splitResizer || !el.btnSplit) return;
   const splitToTabsBtn = document.getElementById('split-to-tabs');
   const st = el.splitPane.querySelector('.split-title');
-  const partner = tab?.splitPartner || null;
+  const pair = getSplitPair(tab);
+  const partner = pair?.right || null;
 
   if (!partner) {
     el.splitPane.classList.add('hidden');
@@ -5471,7 +5642,7 @@ function syncActiveTabSplitView(tab) {
   el.splitOpenPdf?.classList.add('hidden');
   el.splitNewNb?.classList.add('hidden');
 
-  const key = `${tab.id}::${partner.path || partner.name || 'nb'}`;
+  const key = `${pair.pairId}::${partner.id}`;
   if (key !== loadedSplitKey) {
     loadedSplitKey = key;
     if (partner.path) {
@@ -5491,14 +5662,21 @@ function syncActiveTabSplitView(tab) {
 
 async function finishReturnSplitTab(data) {
   const active = getActiveTab();
-  const fallback = active?.splitPartner || null;
-  const info = (data && !data.empty && (data.path || data.isNotebook)) ? data : fallback;
+  const pair = getSplitPair(active);
 
-  if (active?.splitPartner) {
-    active.splitPartner = null;
+  if (pair?.right) {
+    if (data && !data.empty) {
+      if (typeof data.zoom === 'number') pair.right.zoom = data.zoom;
+      if (data.annotations) pair.right.annotations = data.annotations;
+      if (Array.isArray(data.pagePlan) && data.pagePlan.length) pair.right.pagePlan = data.pagePlan;
+      if (typeof data.dirty === 'boolean') pair.right.dirty = data.dirty;
+    }
+    const rightName = pair.right.name || 'PDF';
+    unpairSplit(pair.pairId, { toast: `Separated "${rightName}" from Split Screen` });
+    return;
   }
-  loadedSplitKey = '';
 
+  loadedSplitKey = '';
   const st = el.splitPane?.querySelector('.split-title');
   if (st) st.textContent = 'Split View';
   document.getElementById('split-to-tabs')?.classList.add('hidden');
@@ -5508,31 +5686,6 @@ async function finishReturnSplitTab(data) {
   el.splitResizer.classList.add('hidden');
   el.btnSplit.classList.remove('active');
   activeSplitSide = 'left';
-
-  if (info?.path) {
-    const existing = state.tabs.find((t) => t.path && t.path.toLowerCase() === info.path.toLowerCase());
-    if (existing && existing.id !== active?.id) {
-      await switchTab(existing.id);
-    } else if (!existing) {
-      const opened = await openPdfPath(info.path, { zoom: info.zoom || 1.15, activate: true });
-      if (opened) {
-        if (info.annotations) opened.annotations = info.annotations;
-        if (Array.isArray(info.pagePlan) && info.pagePlan.length) opened.pagePlan = info.pagePlan;
-        opened.dirty = !!info.dirty;
-        await renderActiveTab();
-      }
-    }
-    showToast(`Moved "${info.name || 'PDF'}" back to tabs`);
-  } else if (info?.isNotebook) {
-    const nb = await createNewNotebook('blank');
-    if (nb && info.annotations) {
-      nb.annotations = info.annotations;
-      nb.dirty = !!info.dirty;
-      await renderActiveTab();
-    }
-    showToast(`Moved "${info.name || 'Notebook'}" back to tabs`);
-  }
-
   renderTabs();
   saveConfig();
 }
@@ -5541,8 +5694,8 @@ function closeSplitScreen() {
   if (IS_SPLIT_MODE) return;
   const active = getActiveTab();
   const splitToTabsBtn = document.getElementById('split-to-tabs');
-  // If a PDF is paired in the right split pane, move it back to top tabs when closing Split View!
-  if (active?.splitPartner || (splitToTabsBtn && !splitToTabsBtn.classList.contains('hidden'))) {
+  // If a PDF is paired in the right split pane, snapshot & separate it cleanly!
+  if (getSplitPair(active) || (splitToTabsBtn && !splitToTabsBtn.classList.contains('hidden'))) {
     requestMoveSplitBackToTabs();
     return;
   }
@@ -5560,46 +5713,7 @@ async function moveTabIntoSplit(tab) {
     hostTab = state.tabs.find((t) => t.id !== tab.id) || null;
   }
   if (!hostTab) return;
-
-  // If hostTab already had a paired partner, restore it to the tab bar so it isn't lost
-  const prevPartner = hostTab.splitPartner;
-  if (prevPartner?.path) {
-    const alreadyOpen = state.tabs.some((t) => t.path && t.path.toLowerCase() === prevPartner.path.toLowerCase());
-    if (!alreadyOpen) {
-      const restored = await openPdfPath(prevPartner.path, { zoom: prevPartner.zoom || 1.15, activate: false });
-      if (restored) {
-        if (prevPartner.annotations) restored.annotations = prevPartner.annotations;
-        if (Array.isArray(prevPartner.pagePlan) && prevPartner.pagePlan.length) restored.pagePlan = prevPartner.pagePlan;
-        restored.dirty = !!prevPartner.dirty;
-      }
-    }
-  }
-
-  const partnerData = {
-    path: tab.path,
-    name: tab.name,
-    isNotebook: !!tab.isNotebook,
-    zoom: tab.zoom,
-    annotations: cloneAnnotations(tab.annotations),
-    pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
-    dirty: !!tab.dirty
-  };
-
-  // Close the dragged tab from the top bar so it lives ONLY paired inside Split View!
-  if (state.tabs.length > 1) {
-    const idx = state.tabs.findIndex((t) => t.id === tab.id);
-    if (idx !== -1) state.tabs.splice(idx, 1);
-    cleanupEmptyGroups();
-  }
-
-  hostTab.splitPartner = partnerData;
-  state.activeTabId = hostTab.id;
-  loadedSplitKey = '';
-  renderTabs();
-  await renderActiveTab();
-  syncActiveTabSplitView(hostTab);
-  saveConfig();
-  showToast(`Paired "${tab.name}" with "${hostTab.name}"`);
+  await pairTabsInSplit(hostTab, tab);
 }
 
 function requestMoveSplitBackToTabs() {
@@ -5649,25 +5763,19 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
       splitToTabsBtn?.classList.toggle('hidden', !hasDoc);
       el.splitOpenPdf?.classList.toggle('hidden', hasDoc);
       el.splitNewNb?.classList.toggle('hidden', hasDoc);
-      const active = getActiveTab();
-      if (hasDoc && active && !active.splitPartner && msg.path) {
-        active.splitPartner = { path: msg.path, name: msg.name, isNotebook: !!msg.isNotebook, zoom: 1.15 };
-        loadedSplitKey = `${active.id}::${msg.path}`;
-        renderTabs();
-      }
     } else if (msg.type === 'split-snapshot-reply') {
-      const owner = state.tabs.find((t) => t.id === msg.ownerTabId);
-      if (owner?.splitPartner) {
-        owner.splitPartner = {
-          ...owner.splitPartner,
-          zoom: msg.zoom || owner.splitPartner.zoom,
-          annotations: msg.annotations || owner.splitPartner.annotations,
-          pagePlan: Array.isArray(msg.pagePlan) && msg.pagePlan.length ? msg.pagePlan : owner.splitPartner.pagePlan,
-          dirty: !!msg.dirty
-        };
+      const partnerTab = state.tabs.find((t) => t.id === msg.ownerTabId);
+      if (partnerTab) {
+        if (typeof msg.zoom === 'number') partnerTab.zoom = msg.zoom;
+        if (msg.annotations) partnerTab.annotations = msg.annotations;
+        if (Array.isArray(msg.pagePlan) && msg.pagePlan.length) partnerTab.pagePlan = msg.pagePlan;
+        partnerTab.dirty = !!msg.dirty;
       }
     } else if (msg.type === 'split-focused' || msg.type === 'split-zoom-changed') {
-      if (msg.type === 'split-focused') activeSplitSide = 'right';
+      if (msg.type === 'split-focused' && activeSplitSide !== 'right') {
+        activeSplitSide = 'right';
+        renderTabs();
+      }
       if ((msg.type === 'split-focused' || activeSplitSide === 'right') && typeof msg.zoom === 'number') {
         const pct = `${Math.round(msg.zoom * 100)}%`;
         el.zoomInput.value = pct;
@@ -5680,10 +5788,24 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
   el.splitOpenPdf?.addEventListener('click', async () => {
     const files = await window.api.openFileDialog();
     if (files && files.length > 0) {
-      for (const f of files) sendToSplit({ type: 'split-open-pdf', path: f });
+      const active = getActiveTab();
+      const opened = await openPdfPath(files[0], { activate: false });
+      if (active && opened) {
+        await pairTabsInSplit(active, opened);
+      } else {
+        for (const f of files) sendToSplit({ type: 'split-open-pdf', path: f });
+      }
     }
   });
-  el.splitNewNb?.addEventListener('click', () => {
+  el.splitNewNb?.addEventListener('click', async () => {
+    const active = getActiveTab();
+    if (active) {
+      const nb = await createNewNotebook(state.noteTemplate || 'lined');
+      if (nb) {
+        await pairTabsInSplit(active, nb);
+        return;
+      }
+    }
     sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
   });
 
@@ -5699,20 +5821,30 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
         el.splitPane.classList.remove('split-drop-active');
       }
     });
-    el.splitPane.addEventListener('drop', (e) => {
+    el.splitPane.addEventListener('drop', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       el.splitPane.classList.remove('split-drop-active');
       if (draggedTabId) {
         droppedOnTabBar = true;
         const dragTab = state.tabs.find((t) => t.id === draggedTabId);
-        if (dragTab) moveTabIntoSplit(dragTab);
+        if (dragTab) await moveTabIntoSplit(dragTab);
         return;
       }
       const files = Array.from(e.dataTransfer?.files || []);
+      const active = getActiveTab();
       for (const f of files) {
         const fp = window.api.getPathForFile?.(f) || f.path;
-        if (fp) sendToSplit({ type: 'split-open-pdf', path: fp });
+        if (fp) {
+          if (active) {
+            const opened = await openPdfPath(fp, { activate: false });
+            if (opened) {
+              await pairTabsInSplit(active, opened);
+              break;
+            }
+          }
+          sendToSplit({ type: 'split-open-pdf', path: fp });
+        }
       }
     });
   }
