@@ -6031,6 +6031,7 @@ el.closeDiscardBtn.onclick = async () => {
 };
 
 window.api.onRequestCloseCheck(async () => {
+  if (IS_SPLIT_MODE) return;
   pendingCloseTabId = null;
   el.closeDiscardBtn.textContent = 'Discard Changes';
   el.closeKeepBtn.textContent = 'Keep in Session';
