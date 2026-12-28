@@ -232,6 +232,12 @@ html, body {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+body.is-dragging-tab #tab-strip,
+body.is-dragging-tab .tab-drag-spacer,
+body.is-dragging-tab #btn-new-tab {
+  -webkit-app-region: no-drag !important;
+}
+
 .tab-item {
   display: flex;
   align-items: center;

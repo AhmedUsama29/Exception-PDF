@@ -42,11 +42,12 @@ Go to **[Releases](https://github.com/AhmedUsama29/Exception-PDF/releases)** to 
 - **Tab Reordering, Grouping, Cross-Window Merge &amp; Session Restore**:
   - Drag a tab to the edge of another tab to **reorder**, or onto the middle to create/join a colored **Tab Group**.
   - Drag a tab outside to detach into its own window — or drag a tab from one window onto another window to **merge it cleanly**.
-  - Choose **`Keep in Session`** on exit to preserve unsaved drafts &amp; open tabs — restored reliably even when launching by double-clicking a new PDF in File Explorer.
-- **Unified Edge-Style Split View (`◫`)**:
+  - **Automatic Session Restore**: open tabs restore automatically by default on next launch; the close prompt only appears when you have unsaved annotations (`Save &amp; Close` / `Discard Changes`).
+- **Per-Tab Split View (`◫`)**:
   - One-click **`Split Screen`** button in the top bar (with **Print** neatly moved to **`⋮`**).
   - Shares **one unified main toolbar** with zero duplicate chrome inside the right pane.
-  - Drag a tab into Split View to **move it exclusively** there, and drag the split title or click **`↑ To Tabs`** to move it back (automatically returned on close).
+  - **Scoped per-tab pairs**: paired tabs stay visibly separate inside a sleek animated **Split Pair Pill** (horizontal &amp; vertical tabs) and automatically show/hide as you switch to other tabs.
+  - Drag either tab out of the pair into the tab strip (or click **`↑ To Tabs`** / **`✕`**) to unpair and close Split Screen, or drag one onto its partner to swap sides.
   - **Independent zoom per pane** based on whichever side was last clicked.
 - **Standard ISO PDF Annotations (`/Ink`, `/Highlight`, `/FreeText`)**:
   - Pen and highlighter strokes save as real ISO PDF **`/Ink`** annotations with **`/AP /N`** appearance streams (including **`/BM /Multiply`** for highlights so text stays razor-sharp black!), and text notes save as **`/FreeText`** annotations (including crisp per-line BiDi Arabic/Unicode rendering).

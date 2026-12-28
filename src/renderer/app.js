@@ -830,6 +830,7 @@ function unpairSplit(pairId, { toast = null } = {}) {
     el.splitResizer?.classList.add('hidden');
     el.btnSplit?.classList.remove('active');
     activeSplitSide = 'left';
+    sendToSplit({ type: 'split-clear' });
   }
   renderTabs();
   saveConfig();
@@ -968,7 +969,7 @@ function renderTabs() {
   for (const strip of targets) {
     strip.addEventListener('dragover', (e) => {
       if (!draggedTabId) return;
-      if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
+      if (e.target.closest('.tab-item, .tab-group-chip, #window-controls, #btn-toggle-vtabs')) return;
       const dragTab = state.tabs.find((t) => t.id === draggedTabId);
       if (!dragTab) return;
       e.preventDefault();
@@ -980,7 +981,7 @@ function renderTabs() {
     });
     strip.addEventListener('drop', (e) => {
       if (!draggedTabId) return;
-      if (e.target.closest('.tab-item, .tab-group-chip, button')) return;
+      if (e.target.closest('.tab-item, .tab-group-chip, #window-controls, #btn-toggle-vtabs')) return;
       e.preventDefault();
       droppedOnTabBar = true;
       clearTabDropIndicators();
@@ -1055,6 +1056,7 @@ function createTabEl(tab) {
     droppedOnTabBar = false;
     item.dataset.dragging = '1';
     item.classList.add('is-dragging');
+    document.body.classList.add('is-dragging-tab');
     item.closest('.split-tab-pair')?.classList.add('is-unpairing');
     // Prevent split iframe from swallowing dragover/drop events while dragging a tab!
     if (el.splitFrame) el.splitFrame.style.pointerEvents = 'none';
@@ -1138,10 +1140,12 @@ function createTabEl(tab) {
   });
   item.addEventListener('dragend', async (e) => {
     const wasDroppedInBar = droppedOnTabBar;
+    const pairWrapRect = item.closest('.split-tab-pair')?.getBoundingClientRect() || null;
     draggedTabId = null;
     droppedOnTabBar = false;
     delete item.dataset.dragging;
     item.classList.remove('is-dragging');
+    document.body.classList.remove('is-dragging-tab');
     document.querySelectorAll('.split-tab-pair.is-unpairing').forEach((n) => n.classList.remove('is-unpairing'));
     if (el.splitFrame) el.splitFrame.style.pointerEvents = '';
     el.splitPane?.classList.remove('split-drop-active');
@@ -1169,6 +1173,25 @@ function createTabEl(tab) {
          e.clientY < -18 ||
          e.clientX < -20 ||
          e.clientX > window.innerWidth + 20);
+
+    // If a paired Split Screen tab was dragged out of its pair pill within the tab bar -> unpair & close Split Screen!
+    if (!droppedOutside && tab.splitPairId && pairWrapRect) {
+      const outsidePair = isVertical
+        ? (e.clientY < pairWrapRect.top - 4 || e.clientY > pairWrapRect.bottom + 4)
+        : (e.clientX < pairWrapRect.left - 4 || e.clientX > pairWrapRect.right + 4);
+      if (outsidePair) {
+        const pair = getSplitPair(tab);
+        const partner = pair ? (pair.left.id === tab.id ? pair.right : pair.left) : null;
+        unpairSplit(tab.splitPairId, { toast: 'Removed from Split Screen' });
+        if (partner) {
+          const placeBefore = isVertical ? e.clientY < pairWrapRect.top : e.clientX < pairWrapRect.left;
+          moveTabRelative(tab, partner, placeBefore ? 'before' : 'after');
+          renderTabs();
+          saveConfig();
+        }
+        return;
+      }
+    }
     if (!droppedOutside) return;
 
     if (tab.splitPairId) unpairSplit(tab.splitPairId);
