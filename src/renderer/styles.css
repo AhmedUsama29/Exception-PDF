@@ -1848,7 +1848,8 @@ body.pc-fullscreen.fs-tb-right #btn-fs-reveal {
   flex-direction: column;
   align-items: center;
   gap: 18px;
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   padding: 0 20px;
 }
 
