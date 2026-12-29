@@ -778,6 +778,12 @@ async function openPdfBytes(bytes, name, size) {
     }
 
     const saved = state.positions[docKey];
+    const prev = getTab();
+    if (prev && !state.isRendering) {
+      prev.scrollTop = el.viewport.scrollTop;
+      prev.scrollLeft = el.viewport.scrollLeft;
+      savePosImmediate(prev);
+    }
     const tab = {
       id: uid(),
       docKey,
@@ -903,19 +909,24 @@ el.viewport.addEventListener('touchend', (e) => {
   setImmersiveMode(!document.body.classList.contains('immersive-mode'));
 }, { passive: true });
 
-function checkIncomingAndroidPdf() {
-  if (!window.AndroidPdfBridge) return;
+let drainingAndroidPdfs = false;
+async function checkIncomingAndroidPdf() {
+  if (!window.AndroidPdfBridge || drainingAndroidPdfs) return;
+  drainingAndroidPdfs = true;
   try {
-    const raw = window.AndroidPdfBridge.consumePendingPdf();
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (!parsed?.base64) return;
-    const bin = atob(parsed.base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    openPdfBytes(bytes, parsed.name || 'Document.pdf', bytes.byteLength);
+    let raw;
+    while ((raw = window.AndroidPdfBridge.consumePendingPdf())) {
+      const parsed = JSON.parse(raw);
+      if (!parsed?.base64) continue;
+      const bin = atob(parsed.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      await openPdfBytes(bytes, parsed.name || 'Document.pdf', bytes.byteLength);
+    }
   } catch (err) {
     toast('Open error: ' + err.message, 2500);
+  } finally {
+    drainingAndroidPdfs = false;
   }
 }
 window.addEventListener('exception-pdf-intent', checkIncomingAndroidPdf);

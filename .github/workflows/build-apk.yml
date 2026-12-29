@@ -95,13 +95,30 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Patch AndroidManifest.xml (Register PDF Open With) & MainActivity.java (Intent Bridge)
+      - name: Patch AndroidManifest.xml (singleTask + PDF Open With), MainActivity.java (Intent Queue), build.gradle (version)
         working-directory: mobile
         run: |
           python3 - <<'EOF'
+          import re
+
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r", encoding="utf-8") as f:
               content = f.read()
+
+          # Ensure MainActivity always reuses the single app task (opens external PDFs in a new tab)
+          def patch_main_activity(match):
+              tag = match.group(0)
+              if 'android:launchMode=' in tag:
+                  tag = re.sub(r'android:launchMode="[^"]*"', 'android:launchMode="singleTask"', tag)
+              else:
+                  tag = tag.replace('<activity', '<activity\n            android:launchMode="singleTask"', 1)
+              if 'android:alwaysRetainTaskState=' not in tag:
+                  tag = tag.replace('<activity', '<activity\n            android:alwaysRetainTaskState="true"', 1)
+              return tag
+
+          content, count = re.subn(r'<activity\b[^>]*android:name="\.MainActivity"[^>]*>', patch_main_activity, content, count=1)
+          if count == 0:
+              content = re.sub(r'<activity\b[^>]*MainActivity[^>]*>', patch_main_activity, content, count=1)
 
           pdf_intents = """
             <intent-filter>
@@ -121,7 +138,34 @@ jobs:
               content = content.replace("</activity>", pdf_intents + "\n        </activity>", 1)
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(content)
-          print("Patched AndroidManifest.xml OK")
+          print("Patched AndroidManifest.xml OK (singleTask + PDF intents)")
+          EOF
+
+          python3 - <<'EOF'
+          import json, os, re
+
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("refs/tags/v"):
+              version_name = ref_name.lstrip("v")
+          else:
+              with open("../package.json", "r", encoding="utf-8") as f:
+                  version_name = str(json.load(f).get("version", "1.0.0")).lstrip("v")
+
+          parts = [int(p) if p.isdigit() else 0 for p in version_name.split(".")[:3]]
+          while len(parts) < 3:
+              parts.append(0)
+          version_code = max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
+
+          gradle_path = "android/app/build.gradle"
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              gradle = f.read()
+
+          gradle = re.sub(r'versionCode\s+\d+', f'versionCode {version_code}', gradle, count=1)
+          gradle = re.sub(r'versionName\s+"[^"]*"', f'versionName "{version_name}"', gradle, count=1)
+          with open(gradle_path, "w", encoding="utf-8") as f:
+              f.write(gradle)
+          print(f"Patched build.gradle OK (versionCode={version_code}, versionName={version_name})")
           EOF
 
           cat <<'JAVA' > android/app/src/main/java/com/exceptionpdf/viewer/MainActivity.java
@@ -142,9 +186,10 @@ jobs:
           import java.io.File;
           import java.io.FileOutputStream;
           import java.io.InputStream;
+          import java.util.concurrent.ConcurrentLinkedQueue;
 
           public class MainActivity extends BridgeActivity {
-              private static String pendingPdfJson = null;
+              private static final ConcurrentLinkedQueue<String> pendingPdfQueue = new ConcurrentLinkedQueue<>();
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -166,6 +211,25 @@ jobs:
                   handlePdfIntent(intent);
               }
 
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  if (!pendingPdfQueue.isEmpty()) {
+                      notifyWebViewOfPendingPdf();
+                  }
+              }
+
+              private void notifyWebViewOfPendingPdf() {
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      WebView wv = getBridge().getWebView();
+                      wv.post(() ->
+                          wv.evaluateJavascript(
+                              "window.dispatchEvent(new Event('exception-pdf-intent'));", null
+                          )
+                      );
+                  }
+              }
+
               private void handlePdfIntent(Intent intent) {
                   if (intent == null) return;
                   String action = intent.getAction();
@@ -177,29 +241,28 @@ jobs:
                   }
                   if (uri == null) return;
 
-                  try (InputStream in = getContentResolver().openInputStream(uri)) {
-                      if (in == null) return;
-                      ByteArrayOutputStream out = new ByteArrayOutputStream();
-                      byte[] buf = new byte[16384];
-                      int n;
-                      while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                      String b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
-                      String name = queryFileName(uri);
-                      JSONObject obj = new JSONObject();
-                      obj.put("name", name != null ? name : "Document.pdf");
-                      obj.put("base64", b64);
-                      pendingPdfJson = obj.toString();
+                  // Clear the handled intent so screen rotation / recreation won't re-open the same PDF
+                  setIntent(new Intent(Intent.ACTION_MAIN));
+                  final Uri pdfUri = uri;
 
-                      if (getBridge() != null && getBridge().getWebView() != null) {
-                          getBridge().getWebView().post(() ->
-                              getBridge().getWebView().evaluateJavascript(
-                                  "window.dispatchEvent(new Event('exception-pdf-intent'));", null
-                              )
-                          );
+                  new Thread(() -> {
+                      try (InputStream in = getContentResolver().openInputStream(pdfUri)) {
+                          if (in == null) return;
+                          ByteArrayOutputStream out = new ByteArrayOutputStream();
+                          byte[] buf = new byte[16384];
+                          int n;
+                          while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                          String b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                          String name = queryFileName(pdfUri);
+                          JSONObject obj = new JSONObject();
+                          obj.put("name", name != null ? name : "Document.pdf");
+                          obj.put("base64", b64);
+                          pendingPdfQueue.add(obj.toString());
+                          notifyWebViewOfPendingPdf();
+                      } catch (Exception e) {
+                          e.printStackTrace();
                       }
-                  } catch (Exception e) {
-                      e.printStackTrace();
-                  }
+                  }).start();
               }
 
               private String queryFileName(Uri uri) {
@@ -216,9 +279,7 @@ jobs:
               public class PdfBridge {
                   @JavascriptInterface
                   public String consumePendingPdf() {
-                      String val = pendingPdfJson;
-                      pendingPdfJson = null;
-                      return val;
+                      return pendingPdfQueue.poll();
                   }
 
                   @JavascriptInterface
@@ -296,8 +357,47 @@ jobs:
           PY
           npx cap sync android
 
+      - name: Configure persistent Android signing keystore
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            KS_PATH="$(pwd)/app/signing.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KS_PATH"
+            python3 - <<'PY'
+          gradle_path = "app/build.gradle"
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              gradle = f.read()
+          signing_block = """
+              signingConfigs {
+                  debug {
+                      storeFile file("signing.keystore")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "android"
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "androiddebugkey"
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: (System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "android")
+                  }
+              }
+              buildTypes {"""
+          if "signingConfigs" not in gradle:
+              gradle = gradle.replace("buildTypes {", signing_block, 1)
+          with open(gradle_path, "w", encoding="utf-8") as f:
+              f.write(gradle)
+          print("Configured persistent signingConfigs.debug OK")
+          PY
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set. Signing with an ephemeral debug key (in-place APK updates will conflict until the secret is added)."
+          fi
+
       - name: Build Debug APK
         working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
