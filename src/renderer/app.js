@@ -3566,9 +3566,36 @@ el.btnPrint?.addEventListener('click', () => printActivePdf());
 
 // ===== Shortcuts System =====
 const ARABIC_TO_EN_KEY = {
+  // Unshifted Arabic (101) layout
   'ض': 'q', 'ص': 'w', 'ث': 'e', 'ق': 'r', 'ف': 't', 'غ': 'y', 'ع': 'u', 'ه': 'i', 'خ': 'o', 'ح': 'p',
+  'ج': '[', 'د': ']',
   'ش': 'a', 'س': 's', 'ي': 'd', 'ب': 'f', 'ل': 'g', 'ا': 'h', 'ت': 'j', 'ن': 'k', 'م': 'l',
-  'ئ': 'z', 'ء': 'x', 'ؤ': 'c', 'ر': 'v', 'لا': 'b', 'ى': 'n', 'ة': 'm'
+  'ك': ';', 'ط': "'",
+  'ئ': 'z', 'ء': 'x', 'ؤ': 'c', 'ر': 'v', 'لا': 'b', 'ى': 'n', 'ة': 'm',
+  'و': ',', 'ز': '.', 'ظ': '/', 'ذ': '`',
+  // Shifted Arabic (101) layout (handles Wacom/tablet buttons mapped to uppercase e.g. Shift+E -> 'ُ')
+  '\u064e': 'q', // َ Fatha
+  '\u064b': 'w', // ً Tanween Fath
+  '\u064f': 'e', // ُ Damma (Shift+E)
+  '\u064c': 'r', // ٌ Tanween Damm
+  'لإ': 't',
+  'إ': 'y',
+  '‘': 'u',
+  '÷': 'i',
+  '×': 'o',
+  '؛': 'p',
+  '\u0650': 'a', // ِ Kasra
+  '\u064d': 's', // ٍ Tanween Kasr
+  'لأ': 'g',
+  'أ': 'h',
+  'ـ': 'j',
+  '،': 'k',
+  '~': 'z',
+  '\u0652': 'x', // ْ Sukun
+  'لآ': 'b',
+  'آ': 'n',
+  '’': 'm',
+  '\u0651': '`'  // ّ Shadda
 };
 
 function getPhysicalKey(e) {
