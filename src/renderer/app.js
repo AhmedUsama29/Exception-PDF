@@ -6376,7 +6376,7 @@ document.getElementById('about-modal')?.addEventListener('click', (e) => {
   if (e.target?.id === 'about-modal') e.target.classList.add('hidden');
 });
 document.getElementById('about-github-btn')?.addEventListener('click', () => {
-  window.api.openExternalUrl('https://github.com/AhmedUsama29/Exception-PDF');
+  window.api.openExternalUrl('https://github.com/AhmedUsama29');
 });
 document.getElementById('about-linkedin-btn')?.addEventListener('click', () => {
   window.api.openExternalUrl('https://www.linkedin.com/in/ahmedosama29/');
