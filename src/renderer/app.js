@@ -6381,6 +6381,12 @@ document.getElementById('about-github-btn')?.addEventListener('click', () => {
 document.getElementById('about-linkedin-btn')?.addEventListener('click', () => {
   window.api.openExternalUrl('https://www.linkedin.com/in/ahmedosama29/');
 });
+const REPO_URL = 'https://github.com/AhmedUsama29/Exception-PDF';
+const FEEDBACK_URL = 'https://github.com/AhmedUsama29/Exception-PDF/issues/new';
+document.getElementById('about-star-btn')?.addEventListener('click', () => window.api.openExternalUrl(REPO_URL));
+document.getElementById('about-feedback-btn')?.addEventListener('click', () => window.api.openExternalUrl(FEEDBACK_URL));
+document.getElementById('empty-star-btn')?.addEventListener('click', () => window.api.openExternalUrl(REPO_URL));
+document.getElementById('empty-feedback-btn')?.addEventListener('click', () => window.api.openExternalUrl(FEEDBACK_URL));
 el.updateDismissBtn?.addEventListener('click', () => el.updateBanner?.classList.add('hidden'));
 el.updateNowBtn?.addEventListener('click', async () => {
   if (!pendingUpdateInfo?.zipballUrl) {

@@ -2538,6 +2538,40 @@ kbd {
   color: var(--text-muted);
 }
 
+/* ===== Empty State Star & Feedback Footer ===== */
+.empty-community {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.empty-link-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  border-radius: 5px;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.empty-link-btn:hover {
+  background: var(--accent-soft);
+}
+
+.empty-dot {
+  opacity: 0.5;
+}
+
 .rm-banner-x {
   width: 22px;
   height: 22px;
