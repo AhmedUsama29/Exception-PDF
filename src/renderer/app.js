@@ -4660,10 +4660,7 @@ function renderAmbientGrid() {
     top.className = 'ambient-card-top';
     top.innerHTML = `
       <span class="ambient-icon-circle">${ch.icon}</span>
-      <div>
-        <div class="ambient-card-label">${ch.name}</div>
-        <div class="ambient-card-sub">${ch.sub}</div>
-      </div>
+      <div class="ambient-card-label">${ch.name}</div>
     `;
     top.onclick = (e) => {
       e.stopPropagation();
