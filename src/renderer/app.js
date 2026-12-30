@@ -386,18 +386,107 @@ function cloneAnnotations(ann) {
   return JSON.parse(JSON.stringify(ann || {}));
 }
 
+let undoSeq = 0;
+let redoSeq = 0;
+const tabLayoutHistory = {
+  undo: [],
+  redo: []
+};
+
+function captureTabLayoutSnapshot() {
+  const tabGroups = {};
+  for (const t of state.tabs) tabGroups[t.id] = t.groupId || null;
+  return {
+    tabOrderIds: state.tabs.map((t) => t.id),
+    tabGroups,
+    groups: JSON.parse(JSON.stringify(state.groups || []))
+  };
+}
+
+function pushTabLayoutUndo() {
+  const snap = captureTabLayoutSnapshot();
+  snap.seq = ++undoSeq;
+  tabLayoutHistory.undo.push(snap);
+  if (tabLayoutHistory.undo.length > 60) tabLayoutHistory.undo.shift();
+  tabLayoutHistory.redo = [];
+}
+
+function applyTabLayoutSnapshot(snap) {
+  if (!snap) return;
+  const restoredGroups = JSON.parse(JSON.stringify(snap.groups || []));
+  const validGroupIds = new Set(restoredGroups.map((g) => g.id));
+  state.groups = restoredGroups;
+
+  // Restore tab order for tabs that are still open, keep newly opened tabs at the end
+  const byId = new Map(state.tabs.map((t) => [t.id, t]));
+  const ordered = [];
+  for (const id of (snap.tabOrderIds || [])) {
+    if (byId.has(id)) {
+      ordered.push(byId.get(id));
+      byId.delete(id);
+    }
+  }
+  for (const leftover of byId.values()) ordered.push(leftover);
+  state.tabs = ordered;
+
+  for (const t of state.tabs) {
+    if (Object.prototype.hasOwnProperty.call(snap.tabGroups || {}, t.id)) {
+      const gid = snap.tabGroups[t.id] || null;
+      t.groupId = gid && validGroupIds.has(gid) ? gid : null;
+    }
+  }
+
+  cleanupEmptyGroups();
+  renderTabs();
+  saveConfig();
+}
+
 function pushUndo(tab) {
+  if (!tab.undoSeqs) tab.undoSeqs = [];
+  if (!tab.redoSeqs) tab.redoSeqs = [];
+  if (!tab.redoOrder) tab.redoOrder = [];
   tab.undoStack.push(cloneAnnotations(tab.annotations));
-  if (tab.undoStack.length > 60) tab.undoStack.shift();
+  tab.undoSeqs.push(++undoSeq);
+  if (tab.undoStack.length > 60) {
+    tab.undoStack.shift();
+    tab.undoSeqs.shift();
+  }
   tab.redoStack = [];
+  tab.redoSeqs = [];
+  tab.redoOrder = [];
   tab.dirty = true;
   renderTabs();
 }
 
 function doUndo() {
   const tab = getActiveTab();
-  if (!tab || !tab.undoStack.length) return;
+  const topLayoutSeq = tabLayoutHistory.undo.length
+    ? tabLayoutHistory.undo[tabLayoutHistory.undo.length - 1].seq
+    : -1;
+  const topTabSeq = (tab && tab.undoStack.length)
+    ? (tab.undoSeqs?.[tab.undoStack.length - 1] ?? 0)
+    : -1;
+
+  if (topLayoutSeq < 0 && topTabSeq < 0) return;
+
+  if (topLayoutSeq >= topTabSeq) {
+    const snap = tabLayoutHistory.undo.pop();
+    const redoSnap = captureTabLayoutSnapshot();
+    redoSnap.seq = snap.seq;
+    redoSnap.undoneAt = ++redoSeq;
+    tabLayoutHistory.redo.push(redoSnap);
+    if (tabLayoutHistory.redo.length > 60) tabLayoutHistory.redo.shift();
+    applyTabLayoutSnapshot(snap);
+    showToast('Undo (Tabs / Groups)');
+    return;
+  }
+
+  if (!tab.redoSeqs) tab.redoSeqs = [];
+  if (!tab.redoOrder) tab.redoOrder = [];
   tab.redoStack.push(cloneAnnotations(tab.annotations));
+  const seq = tab.undoSeqs?.pop() ?? 0;
+  tab.redoSeqs.push(seq);
+  tab.redoOrder.push(++redoSeq);
   tab.annotations = tab.undoStack.pop();
   tab.dirty = true;
   redrawAllOverlayCanvases(tab);
@@ -407,8 +496,30 @@ function doUndo() {
 
 function doRedo() {
   const tab = getActiveTab();
-  if (!tab || !tab.redoStack.length) return;
+  const topLayoutRedo = tabLayoutHistory.redo.length
+    ? tabLayoutHistory.redo[tabLayoutHistory.redo.length - 1].undoneAt
+    : -1;
+  const topTabRedo = (tab && tab.redoStack.length)
+    ? (tab.redoOrder?.[tab.redoOrder.length - 1] ?? 0)
+    : -1;
+
+  if (topLayoutRedo < 0 && topTabRedo < 0) return;
+
+  if (topLayoutRedo >= topTabRedo) {
+    const snap = tabLayoutHistory.redo.pop();
+    const undoSnap = captureTabLayoutSnapshot();
+    undoSnap.seq = snap.seq ?? ++undoSeq;
+    tabLayoutHistory.undo.push(undoSnap);
+    if (tabLayoutHistory.undo.length > 60) tabLayoutHistory.undo.shift();
+    applyTabLayoutSnapshot(snap);
+    showToast('Redo (Tabs / Groups)');
+    return;
+  }
+
+  if (!tab.undoSeqs) tab.undoSeqs = [];
   tab.undoStack.push(cloneAnnotations(tab.annotations));
+  tab.undoSeqs.push(tab.redoSeqs?.pop() ?? ++undoSeq);
+  tab.redoOrder?.pop();
   tab.annotations = tab.redoStack.pop();
   tab.dirty = true;
   redrawAllOverlayCanvases(tab);
@@ -1093,6 +1204,7 @@ function renderGroupNode(grp, renderedGroups, renderedSplitPairs, depth = 0) {
         openGroupModal({ mode: 'create-parent-pair', groupIds: [grp.id, dragGrp.id] });
       } else {
         if (dragGrp.parentGroupId === grp.id) return;
+        pushTabLayoutUndo();
         dragGrp.parentGroupId = grp.id;
         grp.collapsed = false;
         cleanupEmptyGroups();
@@ -1105,6 +1217,7 @@ function renderGroupNode(grp, renderedGroups, renderedSplitPairs, depth = 0) {
 
     const dragTab = state.tabs.find((t) => t.id === draggedTabId);
     if (!dragTab || dragTab.groupId === grp.id) return;
+    pushTabLayoutUndo();
     if (dragTab.splitPairId) unpairSplit(dragTab.splitPairId);
     dragTab.groupId = grp.id;
     grp.collapsed = false;
@@ -1191,6 +1304,7 @@ function renderTabs() {
       if (draggedGroupId) {
         const dragGrp = getGroupById(draggedGroupId);
         if (!dragGrp || !dragGrp.parentGroupId) return;
+        pushTabLayoutUndo();
         dragGrp.parentGroupId = null;
         cleanupEmptyGroups();
         renderTabs();
@@ -1201,6 +1315,7 @@ function renderTabs() {
 
       const dragTab = state.tabs.find((t) => t.id === draggedTabId);
       if (!dragTab) return;
+      pushTabLayoutUndo();
       let msg = null;
       if (dragTab.splitPairId) {
         unpairSplit(dragTab.splitPairId);
@@ -1326,6 +1441,7 @@ function createTabEl(tab) {
 
     // Edge drop zones (left / right 28%): REORDER tabs cleanly without creating a group!
     if (zone === 'before' || zone === 'after') {
+      pushTabLayoutUndo();
       dragTab.groupId = tab.groupId || null;
       moveTabRelative(dragTab, tab, zone);
       cleanupEmptyGroups();
@@ -1338,6 +1454,7 @@ function createTabEl(tab) {
     if (tab.groupId) {
       const grp = state.groups.find((g) => g.id === tab.groupId);
       if (grp) {
+        pushTabLayoutUndo();
         dragTab.groupId = grp.id;
         grp.collapsed = false;
         moveTabRelative(dragTab, tab, 'after');
@@ -1540,6 +1657,7 @@ function openTabContextMenu(x, y, tab) {
     for (const g of state.groups) {
       if (g.id === tab.groupId) continue;
       addCtxItem(`Move to "${getGroupDisplayPath(g)}"`, () => {
+        pushTabLayoutUndo();
         tab.groupId = g.id;
         renderTabs();
         saveConfig();
@@ -1549,6 +1667,7 @@ function openTabContextMenu(x, y, tab) {
 
   if (tab.groupId) {
     addCtxItem('Remove from group', () => {
+      pushTabLayoutUndo();
       tab.groupId = null;
       cleanupEmptyGroups();
       renderTabs();
@@ -1592,6 +1711,7 @@ function openGroupContextMenu(x, y, grp) {
   for (const target of validParents) {
     if (target.id === grp.parentGroupId) continue;
     addCtxItem(`Move inside "${getGroupDisplayPath(target)}"`, () => {
+      pushTabLayoutUndo();
       grp.parentGroupId = target.id;
       target.collapsed = false;
       cleanupEmptyGroups();
@@ -1603,6 +1723,7 @@ function openGroupContextMenu(x, y, grp) {
 
   if (grp.parentGroupId) {
     addCtxItem('Remove from parent group', () => {
+      pushTabLayoutUndo();
       grp.parentGroupId = null;
       cleanupEmptyGroups();
       renderTabs();
@@ -1613,6 +1734,7 @@ function openGroupContextMenu(x, y, grp) {
 
   addCtxSep();
   addCtxItem('Ungroup tabs', () => {
+    pushTabLayoutUndo();
     const parentId = grp.parentGroupId || null;
     for (const t of state.tabs) {
       if (t.groupId === grp.id) t.groupId = parentId;
@@ -1683,6 +1805,7 @@ el.groupModalCancel.onclick = closeGroupModal;
 el.groupModalSave.onclick = () => {
   const name = el.groupNameInput.value.trim() || 'Group';
   if (!groupModalCtx) return;
+  pushTabLayoutUndo();
   if (groupModalCtx.mode === 'edit') {
     groupModalCtx.group.name = name;
     groupModalCtx.group.color = selectedGroupColor;
@@ -4095,8 +4218,15 @@ document.addEventListener('keydown', (e) => {
 
   if (typing && !combo.includes('ctrl+') && !combo.includes('alt+')) return;
 
-  // Built-in Ctrl+Shift+S for Save As (works in Arabic & English keyboard layouts!)
+  // Built-in Ctrl+Shift+Z for Redo (works in Arabic & English keyboard layouts!)
   const phys = getPhysicalKey(e);
+  if (e.ctrlKey && e.shiftKey && !e.altKey && phys === 'z') {
+    e.preventDefault();
+    doRedo();
+    return;
+  }
+
+  // Built-in Ctrl+Shift+S for Save As (works in Arabic & English keyboard layouts!)
   if (e.ctrlKey && e.shiftKey && phys === 's') {
     e.preventDefault();
     saveActivePdf(true);
