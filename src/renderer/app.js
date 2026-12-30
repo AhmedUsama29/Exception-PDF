@@ -4510,20 +4510,32 @@ el.zoomInput.addEventListener('keydown', (e) => {
 // ===== Built-in Windows Per-App Volume Mixer & REAL Ambient Focus Sounds =====
 const AMBIENT_CHANNELS = [
   {
-    id: 'rain', name: 'Rain', sub: 'مطر حقيقي', src: '../assets/audio/rain.mp3', vol: 0.55, active: false,
+    id: 'rain', name: 'Rain', sub: 'Real rain', src: '../assets/audio/rain.mp3', vol: 0.55, active: false,
     icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M6 12a3.5 3.5 0 0 1-.4-6.98A4.5 4.5 0 0 1 14.3 6a3 3 0 0 1 .2 6H6Zm1.2 2-.8 2.6a.6.6 0 1 0 1.15.35l.8-2.6a.6.6 0 1 0-1.15-.35Zm3.5 0-.8 2.6a.6.6 0 1 0 1.15.35l.8-2.6a.6.6 0 1 0-1.15-.35Zm3.5 0-.8 2.6a.6.6 0 1 0 1.15.35l.8-2.6a.6.6 0 1 0-1.15-.35Z"/></svg>'
   },
   {
-    id: 'trees', name: 'Trees', sub: 'هوا وشجر', src: '../assets/audio/trees.mp3', vol: 0.55, active: false,
+    id: 'trees', name: 'Trees', sub: 'Wind & leaves', src: '../assets/audio/trees.mp3', vol: 0.55, active: false,
     icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M10 2 5 8.5h2.4L4.2 13h4.9v4.5h1.8V13h4.9l-3.2-4.5H15L10 2Z"/></svg>'
   },
   {
-    id: 'waves', name: 'Waves', sub: 'أمواج بحر', src: '../assets/audio/waves.mp3', vol: 0.5, active: false,
+    id: 'waves', name: 'Waves', sub: 'Ocean waves', src: '../assets/audio/waves.mp3', vol: 0.5, active: false,
     icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M2.5 8.2c1.4-1.4 3.2-1.4 4.6 0 .8.8 1.9.8 2.7 0 1.4-1.4 3.2-1.4 4.6 0 .8.8 1.9.8 2.7 0a.75.75 0 1 1 1 1.1c-1.4 1.4-3.3 1.4-4.7 0-.8-.8-1.8-.8-2.6 0-1.4 1.4-3.3 1.4-4.7 0-.8-.8-1.8-.8-2.6 0a.75.75 0 1 1-1-1.1Zm0 4c1.4-1.4 3.2-1.4 4.6 0 .8.8 1.9.8 2.7 0 1.4-1.4 3.2-1.4 4.6 0 .8.8 1.9.8 2.7 0a.75.75 0 1 1 1 1.1c-1.4 1.4-3.3 1.4-4.7 0-.8-.8-1.8-.8-2.6 0-1.4 1.4-3.3 1.4-4.7 0-.8-.8-1.8-.8-2.6 0a.75.75 0 1 1-1-1.1Z"/></svg>'
   },
   {
-    id: 'campfire', name: 'Campfire', sub: 'نار دافية', src: '../assets/audio/campfire.mp3', vol: 0.45, active: false,
+    id: 'campfire', name: 'Campfire', sub: 'Crackling fire', src: '../assets/audio/campfire.mp3', vol: 0.45, active: false,
     icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M10.8 2.2c.2 2.4-1.2 3.8-2.2 5-.7.8-1.1 1.7-1.1 2.7 0 .3.04.6.1.9-.9-.5-1.3-1.4-1.3-2.3 0-.5.1-.9.3-1.3C4.8 8.4 4 10.3 4 12a6 6 0 1 0 12 0c0-3.5-2.6-6.2-5.2-9.8ZM10 16.5a2.7 2.7 0 0 1-2.6-2.7c0-1.2.8-2.2 1.8-3 .4 1 .9 1.6 1.7 2 .4.2.7-.2.6-.6-.1-.4-.1-.8.1-1.2.7.7 1.1 1.7 1.1 2.8a2.7 2.7 0 0 1-2.7 2.7Z"/></svg>'
+  },
+  {
+    id: 'brown', name: 'Brown Noise', sub: 'Deep focus', synth: 'brown', vol: 0.45, active: false,
+    icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M2 12.5c2-4 4-4 6 0s4 4 6 0 4-4 4-4v6.5H2v-2.5Z"/></svg>'
+  },
+  {
+    id: 'pink', name: 'Pink Noise', sub: 'Soft balance', synth: 'pink', vol: 0.4, active: false,
+    icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M2 10h2v4H2v-4Zm3.5-3h2v8h-2V7ZM9 4h2v12H9V4Zm3.5 2.5h2v7h-2v-7ZM16 9h2v4h-2V9Z"/></svg>'
+  },
+  {
+    id: 'white', name: 'White Noise', sub: 'Mask chatter', synth: 'white', vol: 0.3, active: false,
+    icon: '<svg viewBox="0 0 20 20" width="16" height="16"><path fill="currentColor" d="M3 10a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm3.5-3a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm0 6a1 1 0 1 1 2 0 1 1 0 0 1-2 0ZM10 4a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm0 6a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm0 6a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm3.5-9a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm0 6a1 1 0 1 1 2 0 1 1 0 0 1-2 0Z"/></svg>'
   }
 ];
 
@@ -4541,8 +4553,42 @@ const APP_BRAND_STYLES = {
 };
 
 const ambientAudioEls = new Map();
+const ambientSynthNodes = new Map();
 let activeAudioTab = 'apps';
 const volTimers = new Map();
+
+function createNoiseBuffer(ctx, type) {
+  const len = ctx.sampleRate * 4;
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const out = buf.getChannelData(ch);
+    if (type === 'brown') {
+      let lastOut = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        out[i] = (lastOut + 0.02 * white) / 1.02;
+        lastOut = out[i];
+        out[i] *= 3.2;
+      }
+    } else if (type === 'pink') {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        b6 = white * 0.115926;
+      }
+    } else {
+      for (let i = 0; i < len; i++) out[i] = (Math.random() * 2 - 1) * 0.32;
+    }
+  }
+  return buf;
+}
 
 function getAmbientAudioEl(ch) {
   let a = ambientAudioEls.get(ch.id);
@@ -4557,12 +4603,43 @@ function getAmbientAudioEl(ch) {
 }
 
 function startAmbientChannel(ch) {
+  if (ch.synth) {
+    stopAmbientChannel(ch.id);
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const src = ctx.createBufferSource();
+      src.buffer = createNoiseBuffer(ctx, ch.synth);
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = ch.synth === 'brown' ? 500 : ch.synth === 'pink' ? 3200 : 6500;
+      const gain = ctx.createGain();
+      gain.gain.value = ch.vol * 0.65;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      ambientSynthNodes.set(ch.id, { ctx, src, gain });
+    } catch (err) {
+      showToast(`Audio error: ${err.message}`, 2200);
+    }
+    return;
+  }
   const a = getAmbientAudioEl(ch);
   a.volume = ch.vol;
   a.play().catch((err) => showToast(`Audio error: ${err.message}`, 2200));
 }
 
 function stopAmbientChannel(id) {
+  const synth = ambientSynthNodes.get(id);
+  if (synth) {
+    try { synth.src.stop(); } catch {}
+    try { synth.ctx.close(); } catch {}
+    ambientSynthNodes.delete(id);
+    return;
+  }
   const a = ambientAudioEls.get(id);
   if (!a) return;
   a.pause();
@@ -4606,6 +4683,8 @@ function renderAmbientGrid() {
     slider.oninput = (e) => {
       e.stopPropagation();
       ch.vol = parseFloat(slider.value);
+      const synth = ambientSynthNodes.get(ch.id);
+      if (synth) synth.gain.gain.value = ch.vol * 0.65;
       const a = ambientAudioEls.get(ch.id);
       if (a) a.volume = ch.vol;
       if (!ch.active && ch.vol > 0) {
