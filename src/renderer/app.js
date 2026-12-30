@@ -87,7 +87,7 @@ const state = {
   readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
   bookmarks: {}, // { [lowercasePath]: [{ pageNum, pageKey, label, createdAt }] }
   reminder: { enabled: true, intervalMin: 5, message: 'صلي على النبي', sound: true },
-  prayer: { enabled: true, sound: true },
+  prayer: { enabled: true },
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -164,8 +164,6 @@ const el = {
   prCountdown: document.getElementById('pr-countdown'),
   prTimesList: document.getElementById('pr-times-list'),
   prEnabled: document.getElementById('pr-enabled'),
-  prSound: document.getElementById('pr-sound'),
-  prTestBtn: document.getElementById('pr-test-btn'),
   btnCheckUpdate: document.getElementById('btn-check-update'),
   updateBanner: document.getElementById('update-banner'),
   updateBannerText: document.getElementById('update-banner-text'),
@@ -6177,8 +6175,7 @@ function showPrayerNotification(payload) {
   const msg = payload?.message || `حان الآن موعد صلاة "${payload?.nameAr || 'المغرب'}"`;
   el.reminderBannerText.textContent = msg;
   el.reminderBanner.classList.remove('hidden');
-  const shouldPlay = typeof payload?.sound === 'boolean' ? payload.sound : (state.prayer?.sound !== false);
-  if (shouldPlay) playPrayerChime();
+  playPrayerChime();
   clearTimeout(reminderHideTimer);
   reminderHideTimer = setTimeout(() => el.reminderBanner.classList.add('hidden'), 9000);
 }
@@ -6289,7 +6286,6 @@ el.btnPrayer?.addEventListener('click', (e) => {
   e.stopPropagation();
   closePopovers();
   if (el.prEnabled) el.prEnabled.checked = state.prayer?.enabled !== false;
-  if (el.prSound) el.prSound.checked = state.prayer?.sound !== false;
   el.popoverPrayer.style.top = '82px';
   el.popoverPrayer.style.right = '12px';
   el.popoverPrayer.classList.remove('hidden');
@@ -6301,22 +6297,9 @@ el.prClose?.addEventListener('click', () => {
 });
 el.prRefresh?.addEventListener('click', () => loadAndRenderPrayerTimes({ forceRefresh: true }));
 el.prEnabled?.addEventListener('change', () => {
-  state.prayer = { ...state.prayer, enabled: !!el.prEnabled.checked };
+  state.prayer = { enabled: !!el.prEnabled.checked };
   saveConfig();
-  showToast(state.prayer.enabled ? 'تم تفعيل تنبيهات الصلاة' : 'تم إيقاف تنبيهات الصلاة');
-});
-el.prSound?.addEventListener('change', () => {
-  state.prayer = { ...state.prayer, sound: !!el.prSound.checked };
-  saveConfig();
-});
-el.prTestBtn?.addEventListener('click', () => {
-  const nextInfo = cachedPrayerPayload?.timings ? getNextPrayerInfo(cachedPrayerPayload.timings) : null;
-  const prayerName = nextInfo?.label || 'المغرب';
-  showPrayerNotification({
-    nameAr: prayerName,
-    message: `حان الآن موعد صلاة "${prayerName}"`,
-    sound: el.prSound ? !!el.prSound.checked : (state.prayer?.sound !== false)
-  });
+  showToast(state.prayer.enabled ? 'Prayer alerts enabled' : 'Prayer alerts disabled');
 });
 
 el.reminderBanner?.addEventListener('click', () => {
@@ -6636,8 +6619,7 @@ async function init() {
     }
     if (cfg.prayer && typeof cfg.prayer === 'object') {
       state.prayer = {
-        enabled: typeof cfg.prayer.enabled === 'boolean' ? cfg.prayer.enabled : true,
-        sound: typeof cfg.prayer.sound === 'boolean' ? cfg.prayer.sound : true
+        enabled: typeof cfg.prayer.enabled === 'boolean' ? cfg.prayer.enabled : true
       };
     }
   }

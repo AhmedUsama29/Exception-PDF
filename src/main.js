@@ -1157,13 +1157,12 @@ let globalPrayerData = null; // { dateKey, locationLabel, isFallback, method, ti
 let globalPrayerLoc = null;
 let globalPrayerFetchInFlight = null;
 const notifiedPrayerKeys = new Set();
-let globalPrayerConfig = { enabled: true, sound: true };
+let globalPrayerConfig = { enabled: true };
 
 function normalizePrayerConfig(pr) {
   if (!pr || typeof pr !== 'object') return globalPrayerConfig;
   return {
-    enabled: typeof pr.enabled === 'boolean' ? pr.enabled : true,
-    sound: typeof pr.sound === 'boolean' ? pr.sound : true
+    enabled: typeof pr.enabled === 'boolean' ? pr.enabled : true
   };
 }
 
@@ -1302,13 +1301,12 @@ function checkPrayerTimeTick() {
         key,
         nameAr,
         time: pTime,
-        message,
-        sound: globalPrayerConfig.sound
+        message
       });
       if ((target.isMinimized() || !target.isFocused()) && Notification.isSupported()) {
         try {
           new Notification({
-            title: 'Exception PDF · مواعيد الصلاة',
+            title: 'Exception PDF · Prayer Times',
             body: message,
             silent: true
           }).show();
