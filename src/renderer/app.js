@@ -908,8 +908,8 @@ function updateSaveButtonState() {
 }
 
 function clearTabDropIndicators() {
-  el.tabsContainer.querySelectorAll('.drop-group-target, .drop-target, .drop-insert-before, .drop-insert-after').forEach((node) => {
-    node.classList.remove('drop-group-target', 'drop-target', 'drop-insert-before', 'drop-insert-after');
+  el.tabsContainer.querySelectorAll('.drop-group-target, .drop-target, .drop-insert-before, .drop-insert-after, .drop-wrap-before, .drop-wrap-after').forEach((node) => {
+    node.classList.remove('drop-group-target', 'drop-target', 'drop-insert-before', 'drop-insert-after', 'drop-wrap-before', 'drop-wrap-after');
   });
   const strip = document.getElementById('tab-strip');
   if (strip) strip.classList.remove('drop-ungroup');
@@ -1050,14 +1050,22 @@ function renderGroupNode(grp, renderedGroups, renderedSplitPairs, depth = 0) {
   });
 
   // Allow dropping a tab OR another group onto a group chip
+  // For groups: center = nest inside, edges (before/after) = wrap both in a new parent group
   chip.addEventListener('dragover', (e) => {
     if (draggedGroupId) {
       if (draggedGroupId === grp.id || isGroupDescendant(grp.id, draggedGroupId)) return;
       e.preventDefault();
       e.stopPropagation();
       e.dataTransfer.dropEffect = 'move';
-      chip.classList.add('drop-target');
-      grpWrap.classList.add('drop-target');
+      const zone = getTabDropZone(chip, e.clientX, e.clientY);
+      chip.classList.remove('drop-target', 'drop-wrap-before', 'drop-wrap-after');
+      grpWrap.classList.remove('drop-target', 'drop-wrap-before', 'drop-wrap-after');
+      if (zone === 'before' || zone === 'after') {
+        chip.classList.add(zone === 'before' ? 'drop-wrap-before' : 'drop-wrap-after');
+      } else {
+        chip.classList.add('drop-target');
+        grpWrap.classList.add('drop-target');
+      }
       return;
     }
     if (!draggedTabId) return;
@@ -1068,19 +1076,30 @@ function renderGroupNode(grp, renderedGroups, renderedSplitPairs, depth = 0) {
     grpWrap.classList.add('drop-target');
   });
   chip.addEventListener('dragleave', () => {
-    chip.classList.remove('drop-target');
-    grpWrap.classList.remove('drop-target');
+    chip.classList.remove('drop-target', 'drop-wrap-before', 'drop-wrap-after');
+    grpWrap.classList.remove('drop-target', 'drop-wrap-before', 'drop-wrap-after');
   });
   chip.addEventListener('drop', (e) => {
     e.preventDefault();
     e.stopPropagation();
     droppedOnTabBar = true;
+    const zone = draggedGroupId ? getTabDropZone(chip, e.clientX, e.clientY) : 'group';
     clearTabDropIndicators();
 
     if (draggedGroupId) {
       const dragGrp = getGroupById(draggedGroupId);
       if (!dragGrp || dragGrp.id === grp.id || isGroupDescendant(grp.id, dragGrp.id)) return;
-      openGroupDropMenu(e.clientX, e.clientY, dragGrp, grp);
+      if (zone === 'before' || zone === 'after') {
+        openGroupModal({ mode: 'create-parent-pair', groupIds: [grp.id, dragGrp.id] });
+      } else {
+        if (dragGrp.parentGroupId === grp.id) return;
+        dragGrp.parentGroupId = grp.id;
+        grp.collapsed = false;
+        cleanupEmptyGroups();
+        renderTabs();
+        saveConfig();
+        showToast(`Moved "${dragGrp.name}" into "${grp.name}"`);
+      }
       return;
     }
 
@@ -1619,24 +1638,6 @@ function openGroupContextMenu(x, y, grp) {
     renderActiveTab();
     saveConfig();
   }, { danger: true });
-  showCtxAt(x, y);
-}
-
-function openGroupDropMenu(x, y, dragGrp, targetGrp) {
-  el.ctxMenu.innerHTML = '';
-  addCtxItem(`New parent group for both ("${targetGrp.name}" & "${dragGrp.name}")…`, () => {
-    openGroupModal({ mode: 'create-parent-pair', groupIds: [targetGrp.id, dragGrp.id] });
-  }, { dotColor: targetGrp.color });
-  if (dragGrp.parentGroupId !== targetGrp.id) {
-    addCtxItem(`Move "${dragGrp.name}" inside "${targetGrp.name}"`, () => {
-      dragGrp.parentGroupId = targetGrp.id;
-      targetGrp.collapsed = false;
-      cleanupEmptyGroups();
-      renderTabs();
-      saveConfig();
-      showToast(`Moved "${dragGrp.name}" into "${targetGrp.name}"`);
-    }, { dotColor: dragGrp.color });
-  }
   showCtxAt(x, y);
 }
 

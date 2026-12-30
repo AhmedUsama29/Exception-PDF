@@ -144,6 +144,22 @@ html, body {
   box-shadow: 0 0 0 2px var(--text);
 }
 
+.tab-group-chip.drop-wrap-before {
+  box-shadow: -3px 0 0 0 var(--accent);
+}
+
+.tab-group-chip.drop-wrap-after {
+  box-shadow: 3px 0 0 0 var(--accent);
+}
+
+body.vertical-tabs #vtabs-slot .tab-group-chip.drop-wrap-before {
+  box-shadow: 0 -3px 0 0 var(--accent);
+}
+
+body.vertical-tabs #vtabs-slot .tab-group-chip.drop-wrap-after {
+  box-shadow: 0 3px 0 0 var(--accent);
+}
+
 .tab-item.drop-group-target {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1.5px var(--accent);
