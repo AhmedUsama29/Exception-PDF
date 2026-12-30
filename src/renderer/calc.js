@@ -18,8 +18,29 @@
     showFrac: true,
     mode: 'COMP', // 'COMP' | 'BASE'
     history: [],
-    showHistory: false
+    showHistory: false,
+    justEvaluated: false
   };
+
+  const ANS_CONTINUATION_TOKENS = new Set([
+    '+', '−', '-', '×', '÷', '/', '^', '^2', '^3', '^(-1)', '!', '%', '×10^'
+  ]);
+
+  function insertToken(token) {
+    if (state.justEvaluated) {
+      if (ANS_CONTINUATION_TOKENS.has(token)) {
+        state.expr = 'Ans' + token;
+      } else {
+        state.expr = token;
+      }
+      state.result = '';
+      state.justEvaluated = false;
+    } else {
+      state.expr += token;
+    }
+    state.shift = false;
+    updateDisplay();
+  }
 
   function factorial(n) {
     if (!Number.isFinite(n) || n < 0) return NaN;
@@ -289,6 +310,7 @@
         state.expr = h.expr;
         state.result = h.res;
         state.showHistory = false;
+        state.justEvaluated = false;
         updateDisplay();
       };
       box.appendChild(row);
@@ -302,8 +324,10 @@
       state.result = formatNumber(val);
       state.history.unshift({ expr: state.expr, res: state.result });
       if (state.history.length > 12) state.history.pop();
+      state.justEvaluated = true;
     } catch (err) {
       state.result = err.message || 'Syntax ERROR';
+      state.justEvaluated = false;
     }
     state.shift = false;
     updateDisplay();
@@ -337,22 +361,28 @@
           return;
         }
         if (act === 'mem-plus') { state.memory += Number(state.lastAns) || 0; updateDisplay(); return; }
-        if (act === 'mem-recall') { state.expr += String(state.memory); updateDisplay(); return; }
-        if (act === 'mem-clear') { state.memory = 0; updateDisplay(); return; }
-        if (act === 'del') { state.expr = state.expr.slice(0, -1); updateDisplay(); return; }
-        if (act === 'ac') { state.expr = ''; state.result = '0'; state.shift = false; updateDisplay(); return; }
-        if (act === 'eq') { evaluateNow(); return; }
-
-        if (btn.dataset.shift && btn.dataset.fn) {
-          state.expr += state.shift ? btn.dataset.fn : btn.dataset.shift;
-          state.shift = false;
+        if (act === 'mem-recall') {
+          if (state.justEvaluated) {
+            state.expr = String(state.memory);
+            state.result = '';
+            state.justEvaluated = false;
+          } else {
+            state.expr += String(state.memory);
+          }
           updateDisplay();
           return;
         }
+        if (act === 'mem-clear') { state.memory = 0; updateDisplay(); return; }
+        if (act === 'del') { state.expr = state.expr.slice(0, -1); state.justEvaluated = false; updateDisplay(); return; }
+        if (act === 'ac') { state.expr = ''; state.result = '0'; state.shift = false; state.justEvaluated = false; updateDisplay(); return; }
+        if (act === 'eq') { evaluateNow(); return; }
+
+        if (btn.dataset.shift && btn.dataset.fn) {
+          insertToken(state.shift ? btn.dataset.fn : btn.dataset.shift);
+          return;
+        }
         if (btn.dataset.ins) {
-          state.expr += btn.dataset.ins;
-          state.shift = false;
-          updateDisplay();
+          insertToken(btn.dataset.ins);
         }
       });
     });
@@ -386,11 +416,10 @@
       }
       if (e.key === 'Escape') { setOpen(false); return; }
       if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); evaluateNow(); return; }
-      if (e.key === 'Backspace') { e.preventDefault(); state.expr = state.expr.slice(0, -1); updateDisplay(); return; }
+      if (e.key === 'Backspace') { e.preventDefault(); state.expr = state.expr.slice(0, -1); state.justEvaluated = false; updateDisplay(); return; }
       if (/^[0-9+\-*/().^%]$/.test(e.key)) {
         e.preventDefault();
-        state.expr += e.key === '*' ? '×' : e.key;
-        updateDisplay();
+        insertToken(e.key === '*' ? '×' : e.key);
       }
     });
 
