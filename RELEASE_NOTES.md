@@ -1,12 +1,14 @@
-## Exception PDF v1.1.2 — Windows & Android
+## Exception PDF v1.1.3 — Windows & Android
 
 ### What's New
-- **Per-Tab Split Screen Pairs (Separate Animated Tabs)** (Windows): Split Screen pairs are now scoped to their own two tabs instead of being shared across every tab. Both tabs stay visibly separate inside a sleek animated **Split Pair Pill** (in both Horizontal & Vertical tabs) — drag either tab out into the tab bar (or click **`↑ To Tabs`** / **`✕`**) to smoothly unpair and close Split Screen, or drag one onto its partner to swap Left/Right sides.
-- **Transparent App Logo** (Windows & Android): refreshed the app icon (`icon.svg`, `icon.png`, `icon.ico`, and Android launcher icons) with a clean 100% transparent background, crisp document outline, and soft shadow that looks sharp on both Light and Dark themes.
-- **Smarter Session Restore & Close Flow** (Windows): your open tabs and session now restore automatically by default; the close confirmation only appears when you have unsaved edits (`Save & Close` / `Discard Changes`). Also fixed Split View iframe listeners so closing or opening external PDFs from File Explorer never conflicts with Split Screen.
-- **Clean Tab Group Cancel** (Windows): clicking **Cancel** (or pressing `Esc`) when dragging two tabs together to create a group no longer creates an `Unnamed` group.
-- **Fixed Left-Edge Scroll Clipping** (Windows): zoomed PDF pages now scroll cleanly all the way to both the left and right edges without cutting off the left side.
+- **Android In-Place Updates (Fixed Package Conflict)** (Android): APK builds now use a persistent signing key and proper incrementing `versionCode` / `versionName`, so future updates install smoothly over the previous version without uninstalling or losing bookmarks/annotations.
+  - *Note:* if you're updating from an older APK built before this fix, uninstall the old version **one last time** before installing `v1.1.3`. Every future update after `v1.1.3` will update in-place automatically.
+- **Open External PDFs in a New Tab** (Android): enforced `singleTask` launch mode with a background-threaded intent queue in `MainActivity.java` so opening another PDF from your home screen, Files, or WhatsApp opens it as a **new tab** inside the open app instead of launching a separate window. Also preserves your scroll position in the previous tab.
+- **Prayer Times** (Windows): added a lightweight **Prayer Times** popover right under **Reminder** with automatic location detection (falling back to Cairo, Egypt when offline/unavailable), Hijri date, live next-prayer countdown, and a gentle notification sound (`حان الآن موعد صلاة "..."`) firing once in the active window.
+- **Single Centralized Reminder Timer** (Windows): moved the periodic reminder timer to the main process so opening multiple windows or Split Screen panes no longer causes duplicate chimes.
+- **New Ambient Focus Sounds** (Windows): added live-synthesized **Brown Noise**, **Pink Noise**, and **White Noise** (Web Audio API, zero extra app size) and streamlined all ambient sound cards to clean English-only titles.
+- **Star & Feedback Links** (Windows): added compact **Star on GitHub** and **Send feedback** icon buttons in **About** (with **GitHub** pointing to the developer's profile) plus a subtle footer row on the Welcome screen.
 
 ### Downloads
-- **Windows:** users on **`v1.1.1`** will get a one-click **`Update Now`** banner (with automatic **What's New** popup after restart!) — or download `ExceptionPDF.zip` below.
-- **Android:** download and install `ExceptionPDF-Android.apk` (or tap the in-app **`Download`** banner).
+- **Windows:** users on **`v1.1.2`** will get a one-click **`Update Now`** banner — or download `ExceptionPDF.zip` below.
+- **Android:** download and install `ExceptionPDF-Android.apk` (uninstall the older build once if upgrading from `v1.1.2` or earlier).
