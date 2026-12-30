@@ -1080,12 +1080,7 @@ function renderGroupNode(grp, renderedGroups, renderedSplitPairs, depth = 0) {
     if (draggedGroupId) {
       const dragGrp = getGroupById(draggedGroupId);
       if (!dragGrp || dragGrp.id === grp.id || isGroupDescendant(grp.id, dragGrp.id)) return;
-      dragGrp.parentGroupId = grp.id;
-      grp.collapsed = false;
-      cleanupEmptyGroups();
-      renderTabs();
-      saveConfig();
-      showToast(`Moved "${dragGrp.name}" into "${grp.name}"`);
+      openGroupDropMenu(e.clientX, e.clientY, dragGrp, grp);
       return;
     }
 
@@ -1627,6 +1622,24 @@ function openGroupContextMenu(x, y, grp) {
   showCtxAt(x, y);
 }
 
+function openGroupDropMenu(x, y, dragGrp, targetGrp) {
+  el.ctxMenu.innerHTML = '';
+  addCtxItem(`New parent group for both ("${targetGrp.name}" & "${dragGrp.name}")…`, () => {
+    openGroupModal({ mode: 'create-parent-pair', groupIds: [targetGrp.id, dragGrp.id] });
+  }, { dotColor: targetGrp.color });
+  if (dragGrp.parentGroupId !== targetGrp.id) {
+    addCtxItem(`Move "${dragGrp.name}" inside "${targetGrp.name}"`, () => {
+      dragGrp.parentGroupId = targetGrp.id;
+      targetGrp.collapsed = false;
+      cleanupEmptyGroups();
+      renderTabs();
+      saveConfig();
+      showToast(`Moved "${dragGrp.name}" into "${targetGrp.name}"`);
+    }, { dotColor: dragGrp.color });
+  }
+  showCtxAt(x, y);
+}
+
 // Group Modal
 let groupModalCtx = null;
 let selectedGroupColor = GROUP_COLORS[0];
@@ -1635,7 +1648,7 @@ function openGroupModal(ctx) {
   groupModalCtx = ctx;
   el.groupModalTitle.textContent = ctx.mode === 'edit'
     ? 'Edit Tab Group'
-    : (ctx.mode === 'create-parent' ? 'New Parent Group' : 'New Tab Group');
+    : ((ctx.mode === 'create-parent' || ctx.mode === 'create-parent-pair') ? 'New Parent Group' : 'New Tab Group');
   el.groupNameInput.value = ctx.mode === 'edit' ? ctx.group.name : '';
   selectedGroupColor = ctx.mode === 'edit' ? ctx.group.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
 
@@ -1685,6 +1698,24 @@ el.groupModalSave.onclick = () => {
     childGrp.parentGroupId = parentGrp.id;
     cleanupEmptyGroups();
     showToast(`Created parent group "${parentGrp.name}"`);
+  } else if (groupModalCtx.mode === 'create-parent-pair' && Array.isArray(groupModalCtx.groupIds)) {
+    const [targetId, dragId] = groupModalCtx.groupIds;
+    const targetGrp = getGroupById(targetId);
+    const dragGrp = getGroupById(dragId);
+    if (targetGrp && dragGrp && targetGrp.id !== dragGrp.id) {
+      const parentGrp = {
+        id: uid(),
+        name,
+        color: selectedGroupColor,
+        collapsed: false,
+        parentGroupId: targetGrp.parentGroupId || null
+      };
+      state.groups.push(parentGrp);
+      targetGrp.parentGroupId = parentGrp.id;
+      dragGrp.parentGroupId = parentGrp.id;
+      cleanupEmptyGroups();
+      showToast(`Grouped "${targetGrp.name}" & "${dragGrp.name}" under "${parentGrp.name}"`);
+    }
   } else if (groupModalCtx.mode === 'create-pair' && Array.isArray(groupModalCtx.tabIds)) {
     const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false, parentGroupId: null };
     state.groups.push(grp);
