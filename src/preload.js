@@ -41,6 +41,9 @@ contextBridge.exposeInMainWorld('api', {
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
   onReminderTick: (cb) => ipcRenderer.on('reminder-tick', (_e, payload) => cb(payload)),
 
+  getPrayerTimes: (opts) => ipcRenderer.invoke('get-prayer-times', opts),
+  onPrayerNotify: (cb) => ipcRenderer.on('prayer-notify', (_e, payload) => cb(payload)),
+
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   applyUpdate: (zipUrl) => ipcRenderer.invoke('apply-update', zipUrl),

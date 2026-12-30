@@ -87,6 +87,7 @@ const state = {
   readingPositions: {}, // { [lowercasePath]: { scrollTop, scrollLeft, zoom, updatedAt } }
   bookmarks: {}, // { [lowercasePath]: [{ pageNum, pageKey, label, createdAt }] }
   reminder: { enabled: true, intervalMin: 5, message: 'صلي على النبي', sound: true },
+  prayer: { enabled: true, sound: true },
   activeTabId: null,
   tool: 'scroll', // 'scroll' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'snip'
   penColor: '#2563eb',
@@ -154,6 +155,17 @@ const el = {
   reminderBanner: document.getElementById('reminder-banner'),
   reminderBannerText: document.getElementById('reminder-banner-text'),
   reminderBannerClose: document.getElementById('reminder-banner-close'),
+  btnPrayer: document.getElementById('btn-prayer'),
+  popoverPrayer: document.getElementById('popover-prayer'),
+  prRefresh: document.getElementById('pr-refresh'),
+  prClose: document.getElementById('pr-close'),
+  prLocation: document.getElementById('pr-location'),
+  prHijri: document.getElementById('pr-hijri'),
+  prCountdown: document.getElementById('pr-countdown'),
+  prTimesList: document.getElementById('pr-times-list'),
+  prEnabled: document.getElementById('pr-enabled'),
+  prSound: document.getElementById('pr-sound'),
+  prTestBtn: document.getElementById('pr-test-btn'),
   btnCheckUpdate: document.getElementById('btn-check-update'),
   updateBanner: document.getElementById('update-banner'),
   updateBannerText: document.getElementById('update-banner-text'),
@@ -464,6 +476,7 @@ async function saveConfig({ restoreSession = false } = {}) {
     readingPositions: state.readingPositions,
     bookmarks: state.bookmarks,
     reminder: state.reminder,
+    prayer: state.prayer,
     restoreSession: !!restoreSession,
     openTabs: openTabsList,
     activePath: restoreSession ? (active?.path || null) : null
@@ -639,6 +652,8 @@ function closePopovers() {
   el.popoverMore?.classList.add('hidden');
   el.popoverTimer?.classList.add('hidden');
   el.popoverReminder?.classList.add('hidden');
+  el.popoverPrayer?.classList.add('hidden');
+  if (typeof stopPrayerCountdown === 'function') stopPrayerCountdown();
 }
 
 function positionPopover(popover, anchorBtn) {
@@ -4951,7 +4966,7 @@ el.audioStopAll.onclick = () => {
 // Close popovers / context menu on outside click
 document.addEventListener('click', (e) => {
   if (
-    !e.target.closest('.tool-popover, .tb-caret, .audio-popover, #btn-audio, #popover-reminder, #btn-reminder, #popover-timer, #btn-timer, #popover-translate, #btn-translate, #popover-bookmarks, #btn-bookmark, #popover-more, #btn-more')
+    !e.target.closest('.tool-popover, .tb-caret, .audio-popover, #btn-audio, #popover-reminder, #btn-reminder, #popover-prayer, #btn-prayer, #popover-timer, #btn-timer, #popover-translate, #btn-translate, #popover-bookmarks, #btn-bookmark, #popover-more, #btn-more')
   ) {
     closePopovers();
   }
@@ -6112,6 +6127,198 @@ if (!IS_SPLIT_MODE && window.api?.onReminderTick) {
   });
 }
 
+// ===== Lightweight Prayer Times Popover & Gentle Notification =====
+const PRAYER_ROWS = [
+  { key: 'Fajr', label: 'الفجر' },
+  { key: 'Sunrise', label: 'الشروق', isSunrise: true },
+  { key: 'Dhuhr', label: 'الظهر' },
+  { key: 'Asr', label: 'العصر' },
+  { key: 'Maghrib', label: 'المغرب' },
+  { key: 'Isha', label: 'العشاء' }
+];
+let cachedPrayerPayload = null;
+let prayerCountdownTimer = null;
+
+function stopPrayerCountdown() {
+  if (prayerCountdownTimer) {
+    clearInterval(prayerCountdownTimer);
+    prayerCountdownTimer = null;
+  }
+}
+
+function playPrayerChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const softTone = (freq, start, dur, peak) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    };
+    // Subtle, gentle notification sound (softer than reminder alarm)
+    softTone(659.25, now, 0.16, 0.06);        // E5
+    softTone(880.0, now + 0.11, 0.24, 0.055); // A5
+    setTimeout(() => ctx.close().catch(() => {}), 600);
+  } catch {}
+}
+
+function showPrayerNotification(payload) {
+  if (!el.reminderBanner) return;
+  const msg = payload?.message || `حان الآن موعد صلاة "${payload?.nameAr || 'المغرب'}"`;
+  el.reminderBannerText.textContent = msg;
+  el.reminderBanner.classList.remove('hidden');
+  const shouldPlay = typeof payload?.sound === 'boolean' ? payload.sound : (state.prayer?.sound !== false);
+  if (shouldPlay) playPrayerChime();
+  clearTimeout(reminderHideTimer);
+  reminderHideTimer = setTimeout(() => el.reminderBanner.classList.add('hidden'), 9000);
+}
+
+if (!IS_SPLIT_MODE && window.api?.onPrayerNotify) {
+  window.api.onPrayerNotify((payload) => showPrayerNotification(payload));
+}
+
+function formatTime12Ar(hm) {
+  if (!hm || !hm.includes(':')) return '--:--';
+  const [hStr, mStr] = hm.split(':');
+  let h = parseInt(hStr, 10);
+  const suffix = h >= 12 ? 'م' : 'ص';
+  h = h % 12 || 12;
+  return `${String(h).padStart(2, '0')}:${mStr} ${suffix}`;
+}
+
+function getNextPrayerInfo(timings) {
+  if (!timings) return null;
+  const now = new Date();
+  const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const mainPrayers = PRAYER_ROWS.filter((r) => !r.isSunrise);
+  for (const p of mainPrayers) {
+    const t = timings[p.key];
+    if (!t) continue;
+    const [hh, mm] = t.split(':').map((n) => parseInt(n, 10) || 0);
+    const pSec = hh * 3600 + mm * 60;
+    if (pSec > nowSec) {
+      return { key: p.key, label: p.label, diffSec: pSec - nowSec };
+    }
+  }
+  const fajr = timings.Fajr;
+  if (fajr) {
+    const [hh, mm] = fajr.split(':').map((n) => parseInt(n, 10) || 0);
+    const fSec = hh * 3600 + mm * 60 + 86400;
+    return { key: 'Fajr', label: 'الفجر', diffSec: fSec - nowSec };
+  }
+  return null;
+}
+
+function formatDiffHMS(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function renderPrayerTimesUI(data) {
+  if (!el.prTimesList) return;
+  if (el.prLocation) el.prLocation.textContent = data?.locationLabel || 'القاهرة، مصر (افتراضي)';
+  if (el.prHijri) el.prHijri.textContent = data?.hijriDate || '';
+
+  if (!data?.timings) {
+    el.prCountdown.textContent = data?.error ? 'تعذر الاتصال — اضغط تحديث ↻' : 'جاري التحميل...';
+    el.prTimesList.innerHTML = '';
+    return;
+  }
+
+  const nextInfo = getNextPrayerInfo(data.timings);
+  if (el.prCountdown) {
+    el.prCountdown.textContent = nextInfo
+      ? `الصلاة القادمة: ${nextInfo.label} بعد ${formatDiffHMS(nextInfo.diffSec)}`
+      : 'مواعيد اليوم';
+  }
+
+  el.prTimesList.innerHTML = '';
+  for (const row of PRAYER_ROWS) {
+    const div = document.createElement('div');
+    const isNext = nextInfo && nextInfo.key === row.key;
+    div.className = `pr-row${isNext ? ' is-next' : ''}${row.isSunrise ? ' is-sunrise' : ''}`;
+    div.innerHTML = `<span class="pr-name">${row.label}</span><span class="pr-time">${formatTime12Ar(data.timings[row.key])}</span>`;
+    el.prTimesList.appendChild(div);
+  }
+}
+
+function startPrayerCountdown() {
+  stopPrayerCountdown();
+  prayerCountdownTimer = setInterval(() => {
+    if (!el.popoverPrayer || el.popoverPrayer.classList.contains('hidden')) {
+      stopPrayerCountdown();
+      return;
+    }
+    if (cachedPrayerPayload?.timings) {
+      const nextInfo = getNextPrayerInfo(cachedPrayerPayload.timings);
+      if (el.prCountdown && nextInfo) {
+        el.prCountdown.textContent = `الصلاة القادمة: ${nextInfo.label} بعد ${formatDiffHMS(nextInfo.diffSec)}`;
+      }
+    }
+  }, 1000);
+}
+
+async function loadAndRenderPrayerTimes({ forceRefresh = false } = {}) {
+  if (!window.api?.getPrayerTimes) return;
+  if (!cachedPrayerPayload || forceRefresh) {
+    el.prCountdown.textContent = 'جاري جلب المواعيد...';
+  } else {
+    renderPrayerTimesUI(cachedPrayerPayload);
+  }
+  const data = await window.api.getPrayerTimes({ forceRefresh });
+  cachedPrayerPayload = data;
+  renderPrayerTimesUI(data);
+  startPrayerCountdown();
+}
+
+el.popoverPrayer?.addEventListener('pointerdown', (e) => e.stopPropagation());
+el.btnPrayer?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closePopovers();
+  if (el.prEnabled) el.prEnabled.checked = state.prayer?.enabled !== false;
+  if (el.prSound) el.prSound.checked = state.prayer?.sound !== false;
+  el.popoverPrayer.style.top = '82px';
+  el.popoverPrayer.style.right = '12px';
+  el.popoverPrayer.classList.remove('hidden');
+  loadAndRenderPrayerTimes({ forceRefresh: false });
+});
+el.prClose?.addEventListener('click', () => {
+  el.popoverPrayer?.classList.add('hidden');
+  stopPrayerCountdown();
+});
+el.prRefresh?.addEventListener('click', () => loadAndRenderPrayerTimes({ forceRefresh: true }));
+el.prEnabled?.addEventListener('change', () => {
+  state.prayer = { ...state.prayer, enabled: !!el.prEnabled.checked };
+  saveConfig();
+  showToast(state.prayer.enabled ? 'تم تفعيل تنبيهات الصلاة' : 'تم إيقاف تنبيهات الصلاة');
+});
+el.prSound?.addEventListener('change', () => {
+  state.prayer = { ...state.prayer, sound: !!el.prSound.checked };
+  saveConfig();
+});
+el.prTestBtn?.addEventListener('click', () => {
+  const nextInfo = cachedPrayerPayload?.timings ? getNextPrayerInfo(cachedPrayerPayload.timings) : null;
+  const prayerName = nextInfo?.label || 'المغرب';
+  showPrayerNotification({
+    nameAr: prayerName,
+    message: `حان الآن موعد صلاة "${prayerName}"`,
+    sound: el.prSound ? !!el.prSound.checked : (state.prayer?.sound !== false)
+  });
+});
+
 el.reminderBanner?.addEventListener('click', () => {
   clearTimeout(reminderHideTimer);
   el.reminderBanner.classList.add('hidden');
@@ -6425,6 +6632,12 @@ async function init() {
         sound: typeof cfg.reminder.sound === 'boolean' ? cfg.reminder.sound : true,
         intervalMin: Math.max(1, parseInt(cfg.reminder.intervalMin, 10) || 5),
         message: String(cfg.reminder.message || 'صلي على النبي')
+      };
+    }
+    if (cfg.prayer && typeof cfg.prayer === 'object') {
+      state.prayer = {
+        enabled: typeof cfg.prayer.enabled === 'boolean' ? cfg.prayer.enabled : true,
+        sound: typeof cfg.prayer.sound === 'boolean' ? cfg.prayer.sound : true
       };
     }
   }

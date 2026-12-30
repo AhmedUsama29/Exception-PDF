@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -1134,6 +1134,200 @@ function applyGlobalReminderSchedule(rem) {
   }, ms);
 }
 
+const PRAYER_NAMES_AR = {
+  Fajr: 'الفجر',
+  Sunrise: 'الشروق',
+  Dhuhr: 'الظهر',
+  Asr: 'العصر',
+  Maghrib: 'المغرب',
+  Isha: 'العشاء'
+};
+const PRAYER_NOTIFY_KEYS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+const CAIRO_FALLBACK_LOC = {
+  lat: 30.0444,
+  lon: 31.2357,
+  city: 'القاهرة',
+  country: 'مصر',
+  countryCode: 'EG',
+  isFallback: true
+};
+
+let globalPrayerTimer = null;
+let globalPrayerData = null; // { dateKey, locationLabel, isFallback, method, timings, hijriDate }
+let globalPrayerLoc = null;
+let globalPrayerFetchInFlight = null;
+const notifiedPrayerKeys = new Set();
+let globalPrayerConfig = { enabled: true, sound: true };
+
+function normalizePrayerConfig(pr) {
+  if (!pr || typeof pr !== 'object') return globalPrayerConfig;
+  return {
+    enabled: typeof pr.enabled === 'boolean' ? pr.enabled : true,
+    sound: typeof pr.sound === 'boolean' ? pr.sound : true
+  };
+}
+
+function getLocalDateKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function cleanPrayerTime(raw) {
+  const m = String(raw || '').match(/(\d{1,2}:\d{2})/);
+  if (!m) return null;
+  const [hh, mm] = m[1].split(':');
+  return `${hh.padStart(2, '0')}:${mm}`;
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
+async function resolvePrayerLocation(forceRefresh = false) {
+  if (globalPrayerLoc && !forceRefresh) return globalPrayerLoc;
+  try {
+    const data = await fetchJsonWithTimeout('https://ipwho.is/', 4000);
+    if (data && data.success !== false && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+      const cc = String(data.country_code || '').toUpperCase();
+      globalPrayerLoc = {
+        lat: data.latitude,
+        lon: data.longitude,
+        city: String(data.city || '').trim() || (cc === 'EG' ? 'القاهرة' : 'الموقع الحالي'),
+        country: String(data.country || '').trim(),
+        countryCode: cc,
+        isFallback: false
+      };
+      return globalPrayerLoc;
+    }
+  } catch {}
+  globalPrayerLoc = { ...CAIRO_FALLBACK_LOC };
+  return globalPrayerLoc;
+}
+
+async function fetchTodayPrayerTimes({ forceRefresh = false } = {}) {
+  const now = new Date();
+  const dateKey = getLocalDateKey(now);
+  if (!forceRefresh && globalPrayerData && globalPrayerData.dateKey === dateKey) {
+    return globalPrayerData;
+  }
+  if (globalPrayerFetchInFlight && !forceRefresh) {
+    return globalPrayerFetchInFlight;
+  }
+
+  const job = (async () => {
+    const loc = await resolvePrayerLocation(forceRefresh);
+    const method = loc.countryCode === 'EG' || loc.isFallback ? 5 : 3;
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${encodeURIComponent(loc.lat)}&longitude=${encodeURIComponent(loc.lon)}&method=${method}`;
+    try {
+      const json = await fetchJsonWithTimeout(url, 6000);
+      const t = json?.data?.timings;
+      if (!t) throw new Error('Invalid timings response');
+      const hijri = json?.data?.date?.hijri;
+      const hijriDate = hijri ? `${hijri.day} ${hijri.month?.ar || ''} ${hijri.year}`.trim() : '';
+      const locationLabel = loc.isFallback
+        ? 'القاهرة، مصر (افتراضي)'
+        : [loc.city, loc.country].filter(Boolean).join('، ');
+      globalPrayerData = {
+        dateKey,
+        locationLabel,
+        isFallback: !!loc.isFallback,
+        method,
+        hijriDate,
+        timings: {
+          Fajr: cleanPrayerTime(t.Fajr),
+          Sunrise: cleanPrayerTime(t.Sunrise),
+          Dhuhr: cleanPrayerTime(t.Dhuhr),
+          Asr: cleanPrayerTime(t.Asr),
+          Maghrib: cleanPrayerTime(t.Maghrib),
+          Isha: cleanPrayerTime(t.Isha)
+        }
+      };
+      return globalPrayerData;
+    } catch (err) {
+      return {
+        error: err.message || 'تعذر تحميل مواعيد الصلاة',
+        dateKey,
+        locationLabel: loc.isFallback ? 'القاهرة، مصر (افتراضي)' : [loc.city, loc.country].filter(Boolean).join('، '),
+        isFallback: !!loc.isFallback,
+        timings: null
+      };
+    } finally {
+      globalPrayerFetchInFlight = null;
+    }
+  })();
+
+  if (!forceRefresh) globalPrayerFetchInFlight = job;
+  return job;
+}
+
+function checkPrayerTimeTick() {
+  const now = new Date();
+  const dateKey = getLocalDateKey(now);
+  if (!globalPrayerData || globalPrayerData.dateKey !== dateKey) {
+    notifiedPrayerKeys.clear();
+    fetchTodayPrayerTimes().catch(() => {});
+    return;
+  }
+  if (!globalPrayerConfig.enabled || !globalPrayerData.timings) return;
+
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const curHM = `${hh}:${mm}`;
+
+  for (const key of PRAYER_NOTIFY_KEYS) {
+    const pTime = globalPrayerData.timings[key];
+    if (!pTime || pTime !== curHM) continue;
+    const firedKey = `${dateKey}::${key}`;
+    if (notifiedPrayerKeys.has(firedKey)) continue;
+    notifiedPrayerKeys.add(firedKey);
+
+    const nameAr = PRAYER_NAMES_AR[key] || key;
+    const message = `حان الآن موعد صلاة "${nameAr}"`;
+    const target = getTargetWindow();
+    if (target && !target.isDestroyed()) {
+      target.webContents.send('prayer-notify', {
+        key,
+        nameAr,
+        time: pTime,
+        message,
+        sound: globalPrayerConfig.sound
+      });
+      if ((target.isMinimized() || !target.isFocused()) && Notification.isSupported()) {
+        try {
+          new Notification({
+            title: 'Exception PDF · مواعيد الصلاة',
+            body: message,
+            silent: true
+          }).show();
+        } catch {}
+      }
+    }
+  }
+}
+
+function startGlobalPrayerChecker() {
+  if (globalPrayerTimer) return;
+  fetchTodayPrayerTimes().catch(() => {});
+  globalPrayerTimer = setInterval(checkPrayerTimeTick, 15000);
+}
+
+ipcMain.handle('get-prayer-times', async (_event, opts) => {
+  return await fetchTodayPrayerTimes(opts || {});
+});
+
 ipcMain.handle('load-config', () => {
   try {
     const p = getConfigPath();
@@ -1142,6 +1336,10 @@ ipcMain.handle('load-config', () => {
       if (!globalReminderInitialized) {
         applyGlobalReminderSchedule(cfg?.reminder || globalReminderConfig);
       }
+      if (cfg?.prayer) {
+        globalPrayerConfig = normalizePrayerConfig(cfg.prayer);
+      }
+      startGlobalPrayerChecker();
       return cfg;
     }
   } catch (err) {
@@ -1150,14 +1348,16 @@ ipcMain.handle('load-config', () => {
   if (!globalReminderInitialized) {
     applyGlobalReminderSchedule(globalReminderConfig);
   }
+  startGlobalPrayerChecker();
   return null;
 });
 
 ipcMain.handle('save-config', (_event, config) => {
   try {
     fs.writeFileSync(getConfigPath(), JSON.stringify(config, null, 2), 'utf8');
-    if (config && typeof config === 'object' && config.reminder) {
-      applyGlobalReminderSchedule(config.reminder);
+    if (config && typeof config === 'object') {
+      if (config.reminder) applyGlobalReminderSchedule(config.reminder);
+      if (config.prayer) globalPrayerConfig = normalizePrayerConfig(config.prayer);
     }
     return true;
   } catch (err) {
