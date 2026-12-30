@@ -453,6 +453,15 @@ async function saveConfig({ restoreSession = false } = {}) {
     ? state.tabs.filter((t) => t.path).map((t) => ({ path: t.path, groupId: t.groupId || null, zoom: t.zoom }))
     : [];
   const activeGroupIds = new Set(openTabsList.map((t) => t.groupId).filter(Boolean));
+  for (const gid of Array.from(activeGroupIds)) {
+    let cur = state.groups.find((g) => g.id === gid);
+    const seen = new Set();
+    while (cur && cur.parentGroupId && !seen.has(cur.parentGroupId)) {
+      seen.add(cur.parentGroupId);
+      activeGroupIds.add(cur.parentGroupId);
+      cur = state.groups.find((g) => g.id === cur.parentGroupId);
+    }
+  }
   const cfg = {
     theme: state.theme,
     invertPdf: state.invertPdf,
@@ -756,10 +765,110 @@ function updateEraserCursorStyle() {
 
 // ===== Tabs & Tab Groups =====
 let draggedTabId = null;
+let draggedGroupId = null;
 let droppedOnTabBar = false;
 
+function getGroupById(id) {
+  if (!id) return null;
+  return state.groups.find((g) => g.id === id) || null;
+}
+
+function isGroupDescendant(candidateId, ancestorId) {
+  if (!candidateId || !ancestorId) return false;
+  let curId = candidateId;
+  const visited = new Set();
+  while (curId && !visited.has(curId)) {
+    if (curId === ancestorId) return true;
+    visited.add(curId);
+    const g = getGroupById(curId);
+    curId = g ? g.parentGroupId || null : null;
+  }
+  return false;
+}
+
+function getRootGroup(grp) {
+  let cur = grp;
+  const visited = new Set();
+  while (cur && cur.parentGroupId && !visited.has(cur.id)) {
+    visited.add(cur.id);
+    const parent = getGroupById(cur.parentGroupId);
+    if (!parent) break;
+    cur = parent;
+  }
+  return cur;
+}
+
+function getImmediateChildGroupFor(parentGroupId, descendantGroupId) {
+  let cur = getGroupById(descendantGroupId);
+  const visited = new Set();
+  while (cur && !visited.has(cur.id)) {
+    visited.add(cur.id);
+    if ((cur.parentGroupId || null) === parentGroupId) return cur;
+    cur = getGroupById(cur.parentGroupId);
+  }
+  return null;
+}
+
+function getDescendantGroupIds(groupId) {
+  const result = new Set([groupId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const g of state.groups) {
+      if (g.parentGroupId && result.has(g.parentGroupId) && !result.has(g.id)) {
+        result.add(g.id);
+        changed = true;
+      }
+    }
+  }
+  return result;
+}
+
+function getGroupDisplayPath(grp) {
+  const parts = [];
+  let cur = grp;
+  const visited = new Set();
+  while (cur && !visited.has(cur.id)) {
+    visited.add(cur.id);
+    parts.unshift(cur.name);
+    cur = getGroupById(cur.parentGroupId);
+  }
+  return parts.join(' › ');
+}
+
 function cleanupEmptyGroups() {
-  const used = new Set(state.tabs.map((t) => t.groupId).filter(Boolean));
+  // Normalize dangling or circular parentGroupId links
+  const byId = new Map(state.groups.map((g) => [g.id, g]));
+  for (const g of state.groups) {
+    if (!g.parentGroupId || !byId.has(g.parentGroupId) || g.parentGroupId === g.id) {
+      g.parentGroupId = null;
+    }
+  }
+  for (const g of state.groups) {
+    const visited = new Set([g.id]);
+    let pId = g.parentGroupId;
+    while (pId) {
+      if (visited.has(pId)) {
+        g.parentGroupId = null;
+        break;
+      }
+      visited.add(pId);
+      const p = byId.get(pId);
+      pId = p ? p.parentGroupId || null : null;
+    }
+  }
+
+  // Keep groups that have tabs directly OR contain non-empty child groups
+  const used = new Set(state.tabs.map((t) => t.groupId).filter((id) => byId.has(id)));
+  for (const id of Array.from(used)) {
+    let cur = byId.get(id);
+    const visited = new Set();
+    while (cur && cur.parentGroupId && !visited.has(cur.parentGroupId)) {
+      visited.add(cur.parentGroupId);
+      if (byId.has(cur.parentGroupId)) used.add(cur.parentGroupId);
+      cur = byId.get(cur.parentGroupId);
+    }
+  }
   state.groups = state.groups.filter((g) => used.has(g.id));
 }
 
@@ -897,6 +1006,118 @@ function renderTabOrPair(container, tab, renderedSplitPairs) {
   container.appendChild(createTabEl(tab));
 }
 
+function renderGroupNode(grp, renderedGroups, renderedSplitPairs, depth = 0) {
+  renderedGroups.add(grp.id);
+
+  const grpWrap = document.createElement('div');
+  grpWrap.className = `tab-group-wrapper${depth > 0 ? ' is-nested' : ''}`;
+  grpWrap.dataset.groupId = grp.id;
+  grpWrap.dataset.depth = String(depth);
+  grpWrap.style.setProperty('--group-color', grp.color);
+
+  const chip = document.createElement('div');
+  chip.className = 'tab-group-chip';
+  chip.draggable = true;
+  chip.textContent = grp.collapsed ? `${grp.name} ▸` : grp.name;
+  chip.title = grp.collapsed
+    ? 'Expand group'
+    : 'Collapse group (Right-click for options, drag onto another group to nest)';
+  chip.onclick = () => {
+    grp.collapsed = !grp.collapsed;
+    renderTabs();
+    saveConfig();
+  };
+  chip.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openGroupContextMenu(e.clientX, e.clientY, grp);
+  };
+
+  chip.addEventListener('dragstart', (e) => {
+    e.stopPropagation();
+    draggedGroupId = grp.id;
+    draggedTabId = null;
+    droppedOnTabBar = false;
+    chip.classList.add('is-dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', `group:${grp.id}`);
+  });
+  chip.addEventListener('dragend', () => {
+    draggedGroupId = null;
+    droppedOnTabBar = false;
+    chip.classList.remove('is-dragging');
+    clearTabDropIndicators();
+  });
+
+  // Allow dropping a tab OR another group onto a group chip
+  chip.addEventListener('dragover', (e) => {
+    if (draggedGroupId) {
+      if (draggedGroupId === grp.id || isGroupDescendant(grp.id, draggedGroupId)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      chip.classList.add('drop-target');
+      grpWrap.classList.add('drop-target');
+      return;
+    }
+    if (!draggedTabId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    chip.classList.add('drop-target');
+    grpWrap.classList.add('drop-target');
+  });
+  chip.addEventListener('dragleave', () => {
+    chip.classList.remove('drop-target');
+    grpWrap.classList.remove('drop-target');
+  });
+  chip.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    droppedOnTabBar = true;
+    clearTabDropIndicators();
+
+    if (draggedGroupId) {
+      const dragGrp = getGroupById(draggedGroupId);
+      if (!dragGrp || dragGrp.id === grp.id || isGroupDescendant(grp.id, dragGrp.id)) return;
+      dragGrp.parentGroupId = grp.id;
+      grp.collapsed = false;
+      cleanupEmptyGroups();
+      renderTabs();
+      saveConfig();
+      showToast(`Moved "${dragGrp.name}" into "${grp.name}"`);
+      return;
+    }
+
+    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
+    if (!dragTab || dragTab.groupId === grp.id) return;
+    if (dragTab.splitPairId) unpairSplit(dragTab.splitPairId);
+    dragTab.groupId = grp.id;
+    grp.collapsed = false;
+    cleanupEmptyGroups();
+    renderTabs();
+    saveConfig();
+    showToast(`Added to "${grp.name}"`);
+  });
+
+  grpWrap.appendChild(chip);
+
+  if (!grp.collapsed) {
+    for (const t of state.tabs) {
+      if (!t.groupId) continue;
+      if (t.groupId === grp.id) {
+        renderTabOrPair(grpWrap, t, renderedSplitPairs);
+      } else if (isGroupDescendant(t.groupId, grp.id)) {
+        const childGrp = getImmediateChildGroupFor(grp.id, t.groupId);
+        if (childGrp && !renderedGroups.has(childGrp.id)) {
+          grpWrap.appendChild(renderGroupNode(childGrp, renderedGroups, renderedSplitPairs, depth + 1));
+        }
+      }
+    }
+  }
+  return grpWrap;
+}
+
 function renderTabs() {
   el.tabsContainer.innerHTML = '';
 
@@ -905,67 +1126,13 @@ function renderTabs() {
 
   for (const tab of state.tabs) {
     if (tab.groupId) {
-      const grp = state.groups.find((g) => g.id === tab.groupId);
+      const grp = getGroupById(tab.groupId);
       if (!grp) {
         tab.groupId = null;
       } else {
-        if (renderedGroups.has(grp.id)) continue;
-        renderedGroups.add(grp.id);
-
-        const grpWrap = document.createElement('div');
-        grpWrap.className = 'tab-group-wrapper';
-        grpWrap.style.setProperty('--group-color', grp.color);
-
-        const chip = document.createElement('div');
-        chip.className = 'tab-group-chip';
-        chip.textContent = grp.collapsed ? `${grp.name} ▸` : grp.name;
-        chip.title = grp.collapsed ? 'Expand group' : 'Collapse group (Right-click to edit)';
-        chip.onclick = () => {
-          grp.collapsed = !grp.collapsed;
-          renderTabs();
-          saveConfig();
-        };
-        chip.oncontextmenu = (e) => {
-          e.preventDefault();
-          openGroupContextMenu(e.clientX, e.clientY, grp);
-        };
-
-        // Allow dropping any tab onto a group chip to add it to that group
-        chip.addEventListener('dragover', (e) => {
-          if (!draggedTabId) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          chip.classList.add('drop-target');
-          grpWrap.classList.add('drop-target');
-        });
-        chip.addEventListener('dragleave', () => {
-          chip.classList.remove('drop-target');
-          grpWrap.classList.remove('drop-target');
-        });
-        chip.addEventListener('drop', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          droppedOnTabBar = true;
-          clearTabDropIndicators();
-          const dragTab = state.tabs.find((t) => t.id === draggedTabId);
-          if (!dragTab || dragTab.groupId === grp.id) return;
-          if (dragTab.splitPairId) unpairSplit(dragTab.splitPairId);
-          dragTab.groupId = grp.id;
-          grp.collapsed = false;
-          cleanupEmptyGroups();
-          renderTabs();
-          saveConfig();
-          showToast(`Added to "${grp.name}"`);
-        });
-
-        grpWrap.appendChild(chip);
-
-        if (!grp.collapsed) {
-          for (const gt of state.tabs.filter((t) => t.groupId === grp.id)) {
-            renderTabOrPair(grpWrap, gt, renderedSplitPairs);
-          }
-        }
-        el.tabsContainer.appendChild(grpWrap);
+        const rootGrp = getRootGroup(grp);
+        if (renderedGroups.has(rootGrp.id)) continue;
+        el.tabsContainer.appendChild(renderGroupNode(rootGrp, renderedGroups, renderedSplitPairs, 0));
         continue;
       }
     }
@@ -976,13 +1143,21 @@ function renderTabs() {
   updateVtabsWindowTitle();
 }
 
-// Allow dropping a grouped or split-paired tab onto the empty tab strip / sidebar to ungroup / unpair it
+// Allow dropping a grouped/split-paired tab or nested group onto the empty tab strip / sidebar
 (function wireTabStripUngroupDrop() {
   const targets = [document.getElementById('tab-strip'), el.verticalTabsPane].filter(Boolean);
   for (const strip of targets) {
     strip.addEventListener('dragover', (e) => {
-      if (!draggedTabId) return;
+      if (!draggedTabId && !draggedGroupId) return;
       if (e.target.closest('.tab-item, .tab-group-chip, #window-controls, #btn-toggle-vtabs')) return;
+      if (draggedGroupId) {
+        const dragGrp = getGroupById(draggedGroupId);
+        if (!dragGrp || !dragGrp.parentGroupId) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        strip.classList.add('drop-ungroup');
+        return;
+      }
       const dragTab = state.tabs.find((t) => t.id === draggedTabId);
       if (!dragTab) return;
       e.preventDefault();
@@ -993,11 +1168,23 @@ function renderTabs() {
       if (!strip.contains(e.relatedTarget)) strip.classList.remove('drop-ungroup');
     });
     strip.addEventListener('drop', (e) => {
-      if (!draggedTabId) return;
+      if (!draggedTabId && !draggedGroupId) return;
       if (e.target.closest('.tab-item, .tab-group-chip, #window-controls, #btn-toggle-vtabs')) return;
       e.preventDefault();
       droppedOnTabBar = true;
       clearTabDropIndicators();
+
+      if (draggedGroupId) {
+        const dragGrp = getGroupById(draggedGroupId);
+        if (!dragGrp || !dragGrp.parentGroupId) return;
+        dragGrp.parentGroupId = null;
+        cleanupEmptyGroups();
+        renderTabs();
+        saveConfig();
+        showToast(`Moved "${dragGrp.name}" to top level`);
+        return;
+      }
+
       const dragTab = state.tabs.find((t) => t.id === draggedTabId);
       if (!dragTab) return;
       let msg = null;
@@ -1338,7 +1525,7 @@ function openTabContextMenu(x, y, tab) {
   if (state.groups.length > 0) {
     for (const g of state.groups) {
       if (g.id === tab.groupId) continue;
-      addCtxItem(`Move to "${g.name}"`, () => {
+      addCtxItem(`Move to "${getGroupDisplayPath(g)}"`, () => {
         tab.groupId = g.id;
         renderTabs();
         saveConfig();
@@ -1383,22 +1570,56 @@ function openGroupContextMenu(x, y, grp) {
     renderTabs();
     saveConfig();
   });
+
+  addCtxSep();
+  addCtxItem('Wrap in new parent group…', () => openGroupModal({ mode: 'create-parent', group: grp }));
+
+  const validParents = state.groups.filter((g) => g.id !== grp.id && !isGroupDescendant(g.id, grp.id));
+  for (const target of validParents) {
+    if (target.id === grp.parentGroupId) continue;
+    addCtxItem(`Move inside "${getGroupDisplayPath(target)}"`, () => {
+      grp.parentGroupId = target.id;
+      target.collapsed = false;
+      cleanupEmptyGroups();
+      renderTabs();
+      saveConfig();
+      showToast(`Moved "${grp.name}" into "${target.name}"`);
+    }, { dotColor: target.color });
+  }
+
+  if (grp.parentGroupId) {
+    addCtxItem('Remove from parent group', () => {
+      grp.parentGroupId = null;
+      cleanupEmptyGroups();
+      renderTabs();
+      saveConfig();
+      showToast(`Moved "${grp.name}" to top level`);
+    });
+  }
+
+  addCtxSep();
   addCtxItem('Ungroup tabs', () => {
+    const parentId = grp.parentGroupId || null;
     for (const t of state.tabs) {
-      if (t.groupId === grp.id) t.groupId = null;
+      if (t.groupId === grp.id) t.groupId = parentId;
+    }
+    for (const g of state.groups) {
+      if (g.parentGroupId === grp.id) g.parentGroupId = parentId;
     }
     state.groups = state.groups.filter((g) => g.id !== grp.id);
+    cleanupEmptyGroups();
     renderTabs();
     saveConfig();
   });
-  addCtxSep();
   addCtxItem('Close all tabs in group', () => {
-    const remaining = state.tabs.filter((t) => t.groupId !== grp.id);
-    state.groups = state.groups.filter((g) => g.id !== grp.id);
+    const groupIds = getDescendantGroupIds(grp.id);
+    const remaining = state.tabs.filter((t) => !groupIds.has(t.groupId));
+    state.groups = state.groups.filter((g) => !groupIds.has(g.id));
     state.tabs = remaining;
     if (!state.tabs.find((t) => t.id === state.activeTabId)) {
       state.activeTabId = state.tabs[0]?.id || null;
     }
+    cleanupEmptyGroups();
     renderTabs();
     renderActiveTab();
     saveConfig();
@@ -1412,7 +1633,9 @@ let selectedGroupColor = GROUP_COLORS[0];
 
 function openGroupModal(ctx) {
   groupModalCtx = ctx;
-  el.groupModalTitle.textContent = ctx.mode === 'edit' ? 'Edit Tab Group' : 'New Tab Group';
+  el.groupModalTitle.textContent = ctx.mode === 'edit'
+    ? 'Edit Tab Group'
+    : (ctx.mode === 'create-parent' ? 'New Parent Group' : 'New Tab Group');
   el.groupNameInput.value = ctx.mode === 'edit' ? ctx.group.name : '';
   selectedGroupColor = ctx.mode === 'edit' ? ctx.group.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
 
@@ -1449,8 +1672,21 @@ el.groupModalSave.onclick = () => {
   if (groupModalCtx.mode === 'edit') {
     groupModalCtx.group.name = name;
     groupModalCtx.group.color = selectedGroupColor;
+  } else if (groupModalCtx.mode === 'create-parent' && groupModalCtx.group) {
+    const childGrp = groupModalCtx.group;
+    const parentGrp = {
+      id: uid(),
+      name,
+      color: selectedGroupColor,
+      collapsed: false,
+      parentGroupId: childGrp.parentGroupId || null
+    };
+    state.groups.push(parentGrp);
+    childGrp.parentGroupId = parentGrp.id;
+    cleanupEmptyGroups();
+    showToast(`Created parent group "${parentGrp.name}"`);
   } else if (groupModalCtx.mode === 'create-pair' && Array.isArray(groupModalCtx.tabIds)) {
-    const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false };
+    const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false, parentGroupId: null };
     state.groups.push(grp);
     const [targetId, dragId] = groupModalCtx.tabIds;
     const targetTab = state.tabs.find((t) => t.id === targetId);
@@ -1461,7 +1697,7 @@ el.groupModalSave.onclick = () => {
     cleanupEmptyGroups();
     showToast(`Created group "${grp.name}"`);
   } else {
-    const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false };
+    const grp = { id: uid(), name, color: selectedGroupColor, collapsed: false, parentGroupId: null };
     state.groups.push(grp);
     const tab = state.tabs.find((t) => t.id === groupModalCtx.tabId);
     if (tab) tab.groupId = grp.id;

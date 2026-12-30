@@ -101,6 +101,18 @@ html, body {
   border-radius: 6px 6px 0 0;
 }
 
+.tab-group-wrapper.is-nested {
+  margin-left: 2px;
+  margin-bottom: 2px;
+  padding: 0 2px;
+  background: rgba(128, 128, 128, 0.08);
+  border-bottom-width: 2px;
+}
+
+.tab-group-chip.is-dragging {
+  opacity: 0.45;
+}
+
 .tab-group-chip {
   height: 24px;
   margin-bottom: 4px;
@@ -581,6 +593,15 @@ body.vertical-tabs #vtabs-slot .tab-group-wrapper {
   border-left: 3px solid var(--group-color, #3b82f6);
   border-radius: 6px;
   background: rgba(128, 128, 128, 0.06);
+}
+
+body.vertical-tabs #vtabs-slot .tab-group-wrapper.is-nested {
+  margin-left: 8px;
+  margin-top: 2px;
+  margin-bottom: 2px;
+  padding: 3px 3px 4px 6px;
+  background: rgba(128, 128, 128, 0.09);
+  border-left-width: 2.5px;
 }
 
 body.vertical-tabs #vtabs-slot .split-tab-pair {
