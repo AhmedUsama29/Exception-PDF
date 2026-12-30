@@ -6096,14 +6096,20 @@ function showReminderBanner(msg, playSoundOverride) {
 }
 
 function applyReminderSchedule() {
+  // Reminder timer is managed centrally in the main process so it fires ONLY ONCE
+  // across all open windows and split-screen panes (delivered to the focused window).
   if (reminderIntervalId) {
     clearInterval(reminderIntervalId);
     reminderIntervalId = null;
   }
-  if (state.reminder?.enabled) {
-    const ms = Math.max(1, state.reminder.intervalMin || 10) * 60 * 1000;
-    reminderIntervalId = setInterval(() => showReminderBanner(state.reminder.message), ms);
-  }
+}
+
+if (!IS_SPLIT_MODE && window.api?.onReminderTick) {
+  window.api.onReminderTick((rem) => {
+    const msg = rem?.message || state.reminder.message;
+    const playSound = typeof rem?.sound === 'boolean' ? rem.sound : undefined;
+    showReminderBanner(msg, playSound);
+  });
 }
 
 el.reminderBanner?.addEventListener('click', () => {

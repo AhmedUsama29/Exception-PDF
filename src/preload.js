@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('api', {
 
   loadConfig: () => ipcRenderer.invoke('load-config'),
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
+  onReminderTick: (cb) => ipcRenderer.on('reminder-tick', (_e, payload) => cb(payload)),
 
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),

@@ -1099,14 +1099,56 @@ ipcMain.handle('translate-text', async (_event, payload) => {
   return { ok: false, error: 'Could not reach translation service' };
 });
 
+let globalReminderTimer = null;
+let globalReminderInitialized = false;
+let globalReminderConfig = {
+  enabled: true,
+  sound: true,
+  intervalMin: 5,
+  message: 'صلي على النبي'
+};
+
+function normalizeReminderConfig(rem) {
+  if (!rem || typeof rem !== 'object') return globalReminderConfig;
+  return {
+    enabled: !!rem.enabled,
+    sound: typeof rem.sound === 'boolean' ? rem.sound : true,
+    intervalMin: Math.max(1, parseInt(rem.intervalMin, 10) || 5),
+    message: String(rem.message || 'صلي على النبي')
+  };
+}
+
+function applyGlobalReminderSchedule(rem) {
+  if (rem) globalReminderConfig = normalizeReminderConfig(rem);
+  if (globalReminderTimer) {
+    clearInterval(globalReminderTimer);
+    globalReminderTimer = null;
+  }
+  globalReminderInitialized = true;
+  if (!globalReminderConfig.enabled) return;
+  const ms = Math.max(1, globalReminderConfig.intervalMin || 5) * 60 * 1000;
+  globalReminderTimer = setInterval(() => {
+    const target = getTargetWindow();
+    if (!target || target.isDestroyed()) return;
+    target.webContents.send('reminder-tick', globalReminderConfig);
+  }, ms);
+}
+
 ipcMain.handle('load-config', () => {
   try {
     const p = getConfigPath();
     if (fs.existsSync(p)) {
-      return JSON.parse(fs.readFileSync(p, 'utf8'));
+      const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (!globalReminderInitialized) {
+        applyGlobalReminderSchedule(cfg?.reminder || globalReminderConfig);
+      }
+      return cfg;
     }
   } catch (err) {
     console.error('Failed to load config:', err);
+  }
+  if (!globalReminderInitialized) {
+    applyGlobalReminderSchedule(globalReminderConfig);
   }
   return null;
 });
@@ -1114,6 +1156,9 @@ ipcMain.handle('load-config', () => {
 ipcMain.handle('save-config', (_event, config) => {
   try {
     fs.writeFileSync(getConfigPath(), JSON.stringify(config, null, 2), 'utf8');
+    if (config && typeof config === 'object' && config.reminder) {
+      applyGlobalReminderSchedule(config.reminder);
+    }
     return true;
   } catch (err) {
     console.error('Failed to save config:', err);
