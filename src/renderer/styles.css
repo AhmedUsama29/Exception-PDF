@@ -199,8 +199,16 @@ body.vertical-tabs #vtabs-slot .tab-group-chip.drop-wrap-after {
 }
 
 .tab-item.is-dragging {
-  opacity: 0.45;
+  opacity: 0.4;
   transform: scale(0.96);
+}
+
+.tab-item.is-drag-preview {
+  opacity: 0.65;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent);
+  border-radius: 7px;
+  transform: scale(0.985);
 }
 
 @keyframes splitPairJoin {
