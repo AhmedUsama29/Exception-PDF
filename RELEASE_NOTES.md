@@ -1,4 +1,4 @@
-## Exception PDF v1.1.4 — Windows & Android
+## Exception PDF v1.1.4 (Windows & Android)
 
 ### Changes
 - **Smoother tab dragging** (Windows): tabs now move directly under the cursor while neighboring tabs slide aside, with no faded copy left behind. Works in horizontal and vertical layouts, inside and across groups, and supports dropping onto group chips, Split Screen, the empty strip (ungroup), or outside the window (detach/merge).
