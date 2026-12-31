@@ -1328,6 +1328,8 @@ function createTabEl(tab) {
     let didReorder = false;
     let originX = startX;
     let originY = startY;
+    let lastPtrX = startX;
+    let lastPtrY = startY;
     let hoveredChip = null;
     const pointerId = downEv.pointerId;
 
@@ -1391,33 +1393,27 @@ function createTabEl(tab) {
       const chipEl = !outside && !overSplit ? underEl?.closest('.tab-group-chip') || null : null;
       setHoveredChip(chipEl);
 
-      // Live Chrome/Brave sibling swap while inside the tab strip (only for non-split-paired tabs)
+      // Live Chrome/Brave sibling swap while inside the tab strip (works inside groups & across groups!)
       if (!outside && !overSplit && !chipEl && !pairWrap) {
+        const moveDelta = isVertical ? (e.clientY - lastPtrY) : (e.clientX - lastPtrX);
         const siblings = Array.from(el.tabsContainer.querySelectorAll('.tab-item'))
           .filter((n) => n !== item && !n.closest('.split-tab-pair'));
-        const curRect = item.getBoundingClientRect();
-        const curCenter = isVertical ? (curRect.top + curRect.height / 2) : (curRect.left + curRect.width / 2);
+        const ptrPos = isVertical ? e.clientY : e.clientX;
 
         for (const sib of siblings) {
           const sr = sib.getBoundingClientRect();
           const sibMid = isVertical ? (sr.top + sr.height / 2) : (sr.left + sr.width / 2);
-          // Compare layout order
           const itemPos = item.compareDocumentPosition(sib);
           const sibIsAfter = !!(itemPos & Node.DOCUMENT_POSITION_FOLLOWING);
           const sibIsBefore = !!(itemPos & Node.DOCUMENT_POSITION_PRECEDING);
 
-          const shouldMoveAfter = sibIsAfter && curCenter > sibMid;
-          const shouldMoveBefore = sibIsBefore && curCenter < sibMid;
+          const shouldMoveAfter = sibIsAfter && moveDelta > 0 && ptrPos > sibMid;
+          const shouldMoveBefore = sibIsBefore && moveDelta < 0 && ptrPos < sibMid;
           if (!shouldMoveAfter && !shouldMoveBefore) continue;
 
           // Measure BEFORE (FLIP: First)
           const animSibs = siblings.map((s) => ({ el: s, rect: s.getBoundingClientRect() }));
-          const oldItemBox = {
-            left: item.offsetLeft,
-            top: item.offsetTop,
-            parent: item.offsetParent
-          };
-          const oldItemRect = curRect;
+          const oldItemRect = item.getBoundingClientRect();
           const oldTx = e.clientX - originX;
           const oldTy = e.clientY - originY;
 
@@ -1428,13 +1424,12 @@ function createTabEl(tab) {
 
           // Measure dragged tab's new un-transformed layout box so it stays locked under cursor
           const newItemRectRaw = item.getBoundingClientRect();
-          const rawNewLeft = newItemRectRaw.left - (outside ? oldTx : (isVertical ? 0 : oldTx));
-          const rawNewTop = newItemRectRaw.top - (outside ? oldTy : (isVertical ? oldTy : 0));
-          const rawOldLeft = oldItemRect.left - (outside ? oldTx : (isVertical ? 0 : oldTx));
-          const rawOldTop = oldItemRect.top - (outside ? oldTy : (isVertical ? oldTy : 0));
+          const rawNewLeft = newItemRectRaw.left - (isVertical ? 0 : oldTx);
+          const rawNewTop = newItemRectRaw.top - (isVertical ? oldTy : 0);
+          const rawOldLeft = oldItemRect.left - (isVertical ? 0 : oldTx);
+          const rawOldTop = oldItemRect.top - (isVertical ? oldTy : 0);
           originX += (rawNewLeft - rawOldLeft);
           originY += (rawNewTop - rawOldTop);
-          void oldItemBox;
 
           // Smoothly slide displaced sibling(s) into their new slots (FLIP: Last, Invert, Play)
           for (const entry of animSibs) {
@@ -1459,6 +1454,8 @@ function createTabEl(tab) {
         }
       }
 
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
       item.style.transform = getTransformFor(e.clientX, e.clientY, outside || overSplit);
     };
 
@@ -1542,7 +1539,7 @@ function createTabEl(tab) {
         }
       }
 
-      // 5. Dropped inside the tab strip -> commit new order & group from DOM!
+      // 5. Dropped inside the tab strip -> commit new order & group from DOM (or ungroup if dropped on empty strip!)
       if (!droppedOutside) {
         if (didReorder) {
           const domItems = Array.from(el.tabsContainer.querySelectorAll('.tab-item'));
@@ -1562,6 +1559,24 @@ function createTabEl(tab) {
           cleanupEmptyGroups();
           renderTabs();
           saveConfig();
+          return;
+        }
+        // If dragged from inside a group out onto empty tab strip space -> remove from group!
+        if (tab.groupId) {
+          const underDrop = document.elementFromPoint(e.clientX, e.clientY);
+          const inGroupWrap = underDrop?.closest('.tab-group-wrapper');
+          if (!inGroupWrap) {
+            const idx = state.tabs.findIndex((t) => t.id === tab.id);
+            if (idx !== -1) {
+              const [moved] = state.tabs.splice(idx, 1);
+              state.tabs.push(moved);
+            }
+            tab.groupId = null;
+            cleanupEmptyGroups();
+            renderTabs();
+            saveConfig();
+            showToast('Removed from group');
+          }
         }
         return;
       }
