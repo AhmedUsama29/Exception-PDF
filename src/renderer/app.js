@@ -1300,267 +1300,328 @@ function createTabEl(tab) {
   };
   item.appendChild(closeBtn);
 
-  item.onclick = () => switchTab(tab.id);
+  item.onclick = () => {
+    if (item.dataset.justDragged === '1') {
+      delete item.dataset.justDragged;
+      return;
+    }
+    switchTab(tab.id);
+  };
   item.oncontextmenu = (e) => {
     e.preventDefault();
     openTabContextMenu(e.clientX, e.clientY, tab);
   };
 
-  // Drag tab onto another tab to group (like Edge!), onto empty strip to ungroup/unpair,
-  // or downward out of the tab bar to pop it into a NEW standalone window!
-  item.draggable = true;
-  item.addEventListener('dragstart', (e) => {
-    draggedTabId = tab.id;
-    droppedOnTabBar = false;
-    lastPreviewMove = null;
-    item.dataset.dragging = '1';
-    item.classList.add('is-dragging');
-    document.body.classList.add('is-dragging-tab');
-    item.closest('.split-tab-pair')?.classList.add('is-unpairing');
-    // Prevent split iframe from swallowing dragover/drop events while dragging a tab!
-    if (el.splitFrame) el.splitFrame.style.pointerEvents = 'none';
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', tab.id);
-  });
-  item.addEventListener('dragover', (e) => {
-    if (!draggedTabId) return;
-    if (draggedTabId === tab.id) {
-      if (lastPreviewMove) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-      }
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const zone = getTabDropZone(item, e.clientX, e.clientY);
-    if (zone === 'group') {
-      item.classList.remove('drop-insert-before', 'drop-insert-after');
-      if (!item.classList.contains('drop-group-target')) item.classList.add('drop-group-target');
-      return;
-    }
-    item.classList.remove('drop-group-target', 'drop-insert-before', 'drop-insert-after');
-    const dragEl = el.tabsContainer.querySelector(`.tab-item[data-tab-id="${draggedTabId}"]`);
-    const moved = dragEl ? flipMoveTabPreview(dragEl, item, zone) : false;
-    if (moved || dragEl?.classList.contains('is-drag-preview')) {
-      lastPreviewMove = { targetId: tab.id, zone };
-    } else {
-      // Fallback indicator for split-paired tabs
-      item.classList.add(zone === 'before' ? 'drop-insert-before' : 'drop-insert-after');
-    }
-  });
-  item.addEventListener('dragleave', () => {
-    item.classList.remove('drop-group-target', 'drop-insert-before', 'drop-insert-after');
-  });
-  item.addEventListener('drop', async (e) => {
-    if (!draggedTabId) return;
-    if (draggedTabId === tab.id) {
-      if (!lastPreviewMove) return;
-      e.preventDefault();
-      e.stopPropagation();
-      droppedOnTabBar = true;
-      const preview = lastPreviewMove;
-      lastPreviewMove = null;
-      clearTabDropIndicators();
-      const targetTab = state.tabs.find((t) => t.id === preview.targetId);
-      if (targetTab && targetTab.id !== tab.id) {
-        if (tab.splitPairId) unpairSplit(tab.splitPairId, { toast: 'Removed from Split Screen' });
-        tab.groupId = targetTab.groupId || null;
-        moveTabRelative(tab, targetTab, preview.zone);
-        cleanupEmptyGroups();
-        renderTabs();
-        saveConfig();
-      } else {
-        renderTabs();
-      }
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    droppedOnTabBar = true;
-    const zone = getTabDropZone(item, e.clientX, e.clientY);
-    lastPreviewMove = null;
-    clearTabDropIndicators();
+  // Chrome / Brave-style smooth pointer tab dragging:
+  // The REAL tab glides under your cursor with NO ghost left behind, while siblings slide aside live!
+  item.draggable = false;
+  item.addEventListener('pointerdown', (downEv) => {
+    if (downEv.button !== 0) return;
+    if (downEv.target.closest('.tab-close')) return;
 
-    const dragTab = state.tabs.find((t) => t.id === draggedTabId);
-    if (!dragTab) return;
-
-    // Dropped onto its own Split Screen partner -> swap Left & Right panes!
-    if (dragTab.splitPairId && dragTab.splitPairId === tab.splitPairId) {
-      const oldDragSide = dragTab.splitSide;
-      dragTab.splitSide = tab.splitSide;
-      tab.splitSide = oldDragSide;
-      const newLeft = dragTab.splitSide === 'left' ? dragTab : tab;
-      const newRight = dragTab.splitSide === 'right' ? dragTab : tab;
-      moveTabRelative(newRight, newLeft, 'after');
-      state.activeTabId = newLeft.id;
-      loadedSplitKey = '';
-      renderTabs();
-      await renderActiveTab();
-      syncActiveTabSplitView(newLeft);
-      saveConfig();
-      showToast('Swapped Split Screen sides');
-      return;
-    }
-
-    // Dragging a tab out of a Split Screen pair onto any other tab -> unpair it!
-    if (dragTab.splitPairId) {
-      unpairSplit(dragTab.splitPairId, { toast: 'Removed from Split Screen' });
-    }
-
-    // Edge drop zones (left / right 28%): REORDER tabs cleanly without creating a group!
-    if (zone === 'before' || zone === 'after') {
-      dragTab.groupId = tab.groupId || null;
-      moveTabRelative(dragTab, tab, zone);
-      cleanupEmptyGroups();
-      renderTabs();
-      saveConfig();
-      return;
-    }
-
-    // Center drop zone (middle 44%): GROUP tabs (Edge-style)!
-    if (tab.groupId) {
-      const grp = state.groups.find((g) => g.id === tab.groupId);
-      if (grp) {
-        dragTab.groupId = grp.id;
-        grp.collapsed = false;
-        moveTabRelative(dragTab, tab, 'after');
-        cleanupEmptyGroups();
-        renderTabs();
-        saveConfig();
-        showToast(`Added to "${grp.name}"`);
-        return;
-      }
-    }
-
-    // Open modal BEFORE creating the group so clicking Cancel does NOT create an Unnamed group!
-    openGroupModal({ mode: 'create-pair', tabIds: [tab.id, dragTab.id] });
-  });
-  item.addEventListener('dragend', async (e) => {
-    const wasDroppedInBar = droppedOnTabBar;
-    const hadPreview = !!lastPreviewMove;
-    const previewToCommit = lastPreviewMove;
-    const pairWrapRect = item.closest('.split-tab-pair')?.getBoundingClientRect() || null;
-    draggedTabId = null;
-    droppedOnTabBar = false;
-    lastPreviewMove = null;
-    delete item.dataset.dragging;
-    item.classList.remove('is-dragging', 'is-drag-preview');
-    document.body.classList.remove('is-dragging-tab');
-    document.querySelectorAll('.split-tab-pair.is-unpairing').forEach((n) => n.classList.remove('is-unpairing'));
-    if (el.splitFrame) el.splitFrame.style.pointerEvents = '';
-    el.splitPane?.classList.remove('split-drop-active');
-    clearTabDropIndicators();
-    if (wasDroppedInBar) return;
-
-    // Fallback safety: if released directly over the open Split Screen pane, pair it there!
-    if (el.splitPane && !el.splitPane.classList.contains('hidden')) {
-      const sr = el.splitPane.getBoundingClientRect();
-      if (e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom) {
-        await moveTabIntoSplit(tab);
-        return;
-      }
-    }
-
-    // Only tear out if dragged clearly outside the tab bar / sidebar or outside the window bounds
+    const startX = downEv.clientX;
+    const startY = downEv.clientY;
     const isVertical = !IS_SPLIT_MODE && state.tabLayout === 'vertical';
-    const paneRight = el.verticalTabsPane ? el.verticalTabsPane.getBoundingClientRect().right : 240;
-    const droppedOutside = isVertical
-      ? (e.clientX > paneRight + 48 ||
-         e.clientX < -20 ||
-         e.clientY < -18 ||
-         e.clientY > window.innerHeight + 20)
-      : (e.clientY > 68 ||
-         e.clientY < -18 ||
-         e.clientX < -20 ||
-         e.clientX > window.innerWidth + 20);
+    const pairWrap = item.closest('.split-tab-pair');
+    const pairWrapRect = pairWrap ? pairWrap.getBoundingClientRect() : null;
+    let isDragging = false;
+    let didReorder = false;
+    let originX = startX;
+    let originY = startY;
+    let hoveredChip = null;
+    const pointerId = downEv.pointerId;
 
-    // If user previewed a new slot inside the tab bar and released slightly between items -> commit it!
-    if (!droppedOutside && hadPreview && previewToCommit) {
-      const targetTab = state.tabs.find((t) => t.id === previewToCommit.targetId);
-      if (targetTab && targetTab.id !== tab.id) {
-        if (tab.splitPairId) unpairSplit(tab.splitPairId, { toast: 'Removed from Split Screen' });
-        tab.groupId = targetTab.groupId || null;
-        moveTabRelative(tab, targetTab, previewToCommit.zone);
-        cleanupEmptyGroups();
-        renderTabs();
-        saveConfig();
-        return;
+    const setHoveredChip = (chipEl) => {
+      if (hoveredChip === chipEl) return;
+      if (hoveredChip) {
+        hoveredChip.classList.remove('drop-target');
+        hoveredChip.closest('.tab-group-wrapper')?.classList.remove('drop-target');
       }
-    }
+      hoveredChip = chipEl;
+      if (hoveredChip) {
+        hoveredChip.classList.add('drop-target');
+        hoveredChip.closest('.tab-group-wrapper')?.classList.add('drop-target');
+      }
+    };
 
-    // If a paired Split Screen tab was dragged out of its pair pill within the tab bar -> unpair & close Split Screen!
-    if (!droppedOutside && tab.splitPairId && pairWrapRect) {
-      const outsidePair = isVertical
-        ? (e.clientY < pairWrapRect.top - 4 || e.clientY > pairWrapRect.bottom + 4)
-        : (e.clientX < pairWrapRect.left - 4 || e.clientX > pairWrapRect.right + 4);
-      if (outsidePair) {
-        const pair = getSplitPair(tab);
-        const partner = pair ? (pair.left.id === tab.id ? pair.right : pair.left) : null;
-        unpairSplit(tab.splitPairId, { toast: 'Removed from Split Screen' });
-        if (partner) {
-          const placeBefore = isVertical ? e.clientY < pairWrapRect.top : e.clientX < pairWrapRect.left;
-          moveTabRelative(tab, partner, placeBefore ? 'before' : 'after');
+    const getTransformFor = (clientX, clientY, tearingOut) => {
+      const dx = clientX - originX;
+      const dy = clientY - originY;
+      if (tearingOut) return `translate3d(${dx}px, ${dy}px, 0)`;
+      return isVertical ? `translate3d(0px, ${dy}px, 0)` : `translate3d(${dx}px, 0px, 0)`;
+    };
+
+    const startDrag = () => {
+      isDragging = true;
+      draggedTabId = tab.id;
+      droppedOnTabBar = false;
+      lastPreviewMove = null;
+      item.dataset.dragging = '1';
+      item.classList.add('is-chrome-dragging');
+      document.body.classList.add('is-dragging-tab');
+      if (pairWrap) pairWrap.classList.add('is-unpairing');
+      if (el.splitFrame) el.splitFrame.style.pointerEvents = 'none';
+      try { item.setPointerCapture(pointerId); } catch (_) {}
+    };
+
+    const onMove = (e) => {
+      if (e.pointerId !== pointerId) return;
+      const moveDist = Math.hypot(e.clientX - startX, e.clientY - startY);
+      if (!isDragging) {
+        if (moveDist < 5) return;
+        startDrag();
+      }
+
+      const paneRight = el.verticalTabsPane ? el.verticalTabsPane.getBoundingClientRect().right : 240;
+      const outside = isVertical
+        ? (e.clientX > paneRight + 48 || e.clientX < -20 || e.clientY < -18 || e.clientY > window.innerHeight + 20)
+        : (e.clientY > 68 || e.clientY < -18 || e.clientX < -20 || e.clientX > window.innerWidth + 20);
+
+      // Update Split Screen drop highlight
+      let overSplit = false;
+      if (el.splitPane && !el.splitPane.classList.contains('hidden')) {
+        const sr = el.splitPane.getBoundingClientRect();
+        overSplit = e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom;
+        el.splitPane.classList.toggle('split-drop-active', overSplit);
+      }
+
+      // Apply 1:1 cursor tracking transform FIRST so hit-test below hides the dragged tab
+      item.style.pointerEvents = 'none';
+      const underEl = document.elementFromPoint(e.clientX, e.clientY);
+      const chipEl = !outside && !overSplit ? underEl?.closest('.tab-group-chip') || null : null;
+      setHoveredChip(chipEl);
+
+      // Live Chrome/Brave sibling swap while inside the tab strip (only for non-split-paired tabs)
+      if (!outside && !overSplit && !chipEl && !pairWrap) {
+        const siblings = Array.from(el.tabsContainer.querySelectorAll('.tab-item'))
+          .filter((n) => n !== item && !n.closest('.split-tab-pair'));
+        const curRect = item.getBoundingClientRect();
+        const curCenter = isVertical ? (curRect.top + curRect.height / 2) : (curRect.left + curRect.width / 2);
+
+        for (const sib of siblings) {
+          const sr = sib.getBoundingClientRect();
+          const sibMid = isVertical ? (sr.top + sr.height / 2) : (sr.left + sr.width / 2);
+          // Compare layout order
+          const itemPos = item.compareDocumentPosition(sib);
+          const sibIsAfter = !!(itemPos & Node.DOCUMENT_POSITION_FOLLOWING);
+          const sibIsBefore = !!(itemPos & Node.DOCUMENT_POSITION_PRECEDING);
+
+          const shouldMoveAfter = sibIsAfter && curCenter > sibMid;
+          const shouldMoveBefore = sibIsBefore && curCenter < sibMid;
+          if (!shouldMoveAfter && !shouldMoveBefore) continue;
+
+          // Measure BEFORE (FLIP: First)
+          const animSibs = siblings.map((s) => ({ el: s, rect: s.getBoundingClientRect() }));
+          const oldItemBox = {
+            left: item.offsetLeft,
+            top: item.offsetTop,
+            parent: item.offsetParent
+          };
+          const oldItemRect = curRect;
+          const oldTx = e.clientX - originX;
+          const oldTy = e.clientY - originY;
+
+          // Insert dragged tab into its new real DOM slot (zero ghost left behind!)
+          const refNode = shouldMoveBefore ? sib : sib.nextSibling;
+          sib.parentNode.insertBefore(item, refNode);
+          didReorder = true;
+
+          // Measure dragged tab's new un-transformed layout box so it stays locked under cursor
+          const newItemRectRaw = item.getBoundingClientRect();
+          const rawNewLeft = newItemRectRaw.left - (outside ? oldTx : (isVertical ? 0 : oldTx));
+          const rawNewTop = newItemRectRaw.top - (outside ? oldTy : (isVertical ? oldTy : 0));
+          const rawOldLeft = oldItemRect.left - (outside ? oldTx : (isVertical ? 0 : oldTx));
+          const rawOldTop = oldItemRect.top - (outside ? oldTy : (isVertical ? oldTy : 0));
+          originX += (rawNewLeft - rawOldLeft);
+          originY += (rawNewTop - rawOldTop);
+          void oldItemBox;
+
+          // Smoothly slide displaced sibling(s) into their new slots (FLIP: Last, Invert, Play)
+          for (const entry of animSibs) {
+            const nr = entry.el.getBoundingClientRect();
+            const sdx = entry.rect.left - nr.left;
+            const sdy = entry.rect.top - nr.top;
+            if (Math.abs(sdx) < 0.5 && Math.abs(sdy) < 0.5) continue;
+            entry.el.style.transition = 'none';
+            entry.el.style.transform = `translate3d(${sdx}px, ${sdy}px, 0)`;
+            requestAnimationFrame(() => {
+              entry.el.style.transition = 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1)';
+              entry.el.style.transform = 'translate3d(0, 0, 0)';
+              setTimeout(() => {
+                if (entry.el.style.transform === 'translate3d(0px, 0px, 0px)' || entry.el.style.transform === 'translate3d(0, 0, 0)') {
+                  entry.el.style.transform = '';
+                  entry.el.style.transition = '';
+                }
+              }, 190);
+            });
+          }
+          break;
+        }
+      }
+
+      item.style.transform = getTransformFor(e.clientX, e.clientY, outside || overSplit);
+    };
+
+    const cleanupDrag = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      try { item.releasePointerCapture(pointerId); } catch (_) {}
+      setHoveredChip(null);
+      item.style.pointerEvents = '';
+      item.style.transform = '';
+      delete item.dataset.dragging;
+      item.classList.remove('is-chrome-dragging', 'is-dragging', 'is-drag-preview');
+      document.body.classList.remove('is-dragging-tab');
+      document.querySelectorAll('.split-tab-pair.is-unpairing').forEach((n) => n.classList.remove('is-unpairing'));
+      if (el.splitFrame) el.splitFrame.style.pointerEvents = '';
+      el.splitPane?.classList.remove('split-drop-active');
+      clearTabDropIndicators();
+      draggedTabId = null;
+      droppedOnTabBar = false;
+      lastPreviewMove = null;
+    };
+
+    const onUp = async (e) => {
+      if (e.pointerId !== pointerId) return;
+      const wasDragging = isDragging;
+      const targetChip = hoveredChip;
+      cleanupDrag();
+      if (!wasDragging) return;
+
+      item.dataset.justDragged = '1';
+      setTimeout(() => { delete item.dataset.justDragged; }, 60);
+
+      // 1. Dropped over Split Screen pane -> pair it there!
+      if (el.splitPane && !el.splitPane.classList.contains('hidden')) {
+        const sr = el.splitPane.getBoundingClientRect();
+        if (e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom) {
+          await moveTabIntoSplit(tab);
+          return;
+        }
+      }
+
+      // 2. Dropped directly onto a group chip -> add tab to that group!
+      if (targetChip) {
+        const grpId = targetChip.closest('.tab-group-wrapper')?.dataset.groupId || null;
+        const grp = grpId ? getGroupById(grpId) : null;
+        if (grp && tab.groupId !== grp.id) {
+          if (tab.splitPairId) unpairSplit(tab.splitPairId);
+          tab.groupId = grp.id;
+          grp.collapsed = false;
+          cleanupEmptyGroups();
+          renderTabs();
+          saveConfig();
+          showToast(`Added to "${grp.name}"`);
+          return;
+        }
+      }
+
+      // 3. Check if dragged outside the tab bar / sidebar
+      const paneRight = el.verticalTabsPane ? el.verticalTabsPane.getBoundingClientRect().right : 240;
+      const droppedOutside = isVertical
+        ? (e.clientX > paneRight + 48 || e.clientX < -20 || e.clientY < -18 || e.clientY > window.innerHeight + 20)
+        : (e.clientY > 68 || e.clientY < -18 || e.clientX < -20 || e.clientX > window.innerWidth + 20);
+
+      // 4. Split-paired tab dragged out of its pair pill within the tab bar -> unpair!
+      if (!droppedOutside && tab.splitPairId && pairWrapRect) {
+        const outsidePair = isVertical
+          ? (e.clientY < pairWrapRect.top - 4 || e.clientY > pairWrapRect.bottom + 4)
+          : (e.clientX < pairWrapRect.left - 4 || e.clientX > pairWrapRect.right + 4);
+        if (outsidePair) {
+          const pair = getSplitPair(tab);
+          const partner = pair ? (pair.left.id === tab.id ? pair.right : pair.left) : null;
+          unpairSplit(tab.splitPairId, { toast: 'Removed from Split Screen' });
+          if (partner) {
+            const placeBefore = isVertical ? e.clientY < pairWrapRect.top : e.clientX < pairWrapRect.left;
+            moveTabRelative(tab, partner, placeBefore ? 'before' : 'after');
+            renderTabs();
+            saveConfig();
+          }
+          return;
+        }
+      }
+
+      // 5. Dropped inside the tab strip -> commit new order & group from DOM!
+      if (!droppedOutside) {
+        if (didReorder) {
+          const domItems = Array.from(el.tabsContainer.querySelectorAll('.tab-item'));
+          const byId = new Map(state.tabs.map((t) => [t.id, t]));
+          const newOrder = [];
+          for (const node of domItems) {
+            const t = byId.get(node.dataset.tabId);
+            if (!t) continue;
+            newOrder.push(t);
+            byId.delete(t.id);
+          }
+          for (const rest of byId.values()) newOrder.push(rest);
+          state.tabs = newOrder;
+
+          const newGroupId = item.closest('.tab-group-wrapper')?.dataset.groupId || null;
+          tab.groupId = newGroupId || null;
+          cleanupEmptyGroups();
           renderTabs();
           saveConfig();
         }
         return;
       }
-    }
-    if (!droppedOutside) {
-      if (hadPreview) renderTabs();
-      return;
-    }
 
-    if (tab.splitPairId) unpairSplit(tab.splitPairId);
+      // 6. Dropped clearly outside -> attach to another window OR tear out into a new window
+      if (tab.splitPairId) unpairSplit(tab.splitPairId);
 
-    const payload = {
-      path: tab.path,
-      name: tab.name,
-      isNotebook: !!tab.isNotebook,
-      isNewTab: !!tab.isNewTab,
-      zoom: tab.zoom,
-      annotations: cloneAnnotations(tab.annotations),
-      pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
-      dirty: !!tab.dirty,
-      screenX: e.screenX,
-      screenY: e.screenY
-    };
+      const payload = {
+        path: tab.path,
+        name: tab.name,
+        isNotebook: !!tab.isNotebook,
+        isNewTab: !!tab.isNewTab,
+        zoom: tab.zoom,
+        annotations: cloneAnnotations(tab.annotations),
+        pagePlan: JSON.parse(JSON.stringify(tab.pagePlan || [])),
+        dirty: !!tab.dirty,
+        screenX: e.screenX,
+        screenY: e.screenY
+      };
 
-    // 1. Check if dropped over ANOTHER Exception PDF window -> merge/attach this tab into it!
-    const attachRes = await window.api.tryAttachTab?.(payload);
-    if (attachRes?.attached) {
-      const idx = state.tabs.findIndex((t) => t.id === tab.id);
-      if (idx !== -1) state.tabs.splice(idx, 1);
-      cleanupEmptyGroups();
-      if (state.tabs.length === 0) {
-        window.api.forceClose();
+      const attachRes = await window.api.tryAttachTab?.(payload);
+      if (attachRes?.attached) {
+        const idx = state.tabs.findIndex((t) => t.id === tab.id);
+        if (idx !== -1) state.tabs.splice(idx, 1);
+        cleanupEmptyGroups();
+        if (state.tabs.length === 0) {
+          window.api.forceClose();
+          return;
+        }
+        if (state.activeTabId === tab.id) {
+          state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
+        }
+        renderTabs();
+        await renderActiveTab();
+        saveConfig();
         return;
       }
-      if (state.activeTabId === tab.id) {
-        state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
-      }
-      renderTabs();
-      await renderActiveTab();
-      saveConfig();
-      return;
-    }
 
-    // 2. Otherwise tear out into a new standalone window (only when >= 2 tabs)
-    if (state.tabs.length < 2) return;
-    await window.api.detachTab(payload);
-
-    const idx = state.tabs.findIndex((t) => t.id === tab.id);
-    if (idx !== -1) {
-      state.tabs.splice(idx, 1);
-      cleanupEmptyGroups();
-      if (state.activeTabId === tab.id) {
-        state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
+      if (state.tabs.length < 2) {
+        renderTabs();
+        return;
       }
-      renderTabs();
-      await renderActiveTab();
-      saveConfig();
-    }
+      await window.api.detachTab(payload);
+
+      const idx = state.tabs.findIndex((t) => t.id === tab.id);
+      if (idx !== -1) {
+        state.tabs.splice(idx, 1);
+        cleanupEmptyGroups();
+        if (state.activeTabId === tab.id) {
+          state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
+        }
+        renderTabs();
+        await renderActiveTab();
+        saveConfig();
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   });
   return item;
 }

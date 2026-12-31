@@ -198,6 +198,21 @@ body.vertical-tabs #vtabs-slot .tab-group-chip.drop-wrap-after {
   right: -2px;
 }
 
+.tab-item.is-chrome-dragging {
+  z-index: 60 !important;
+  background: var(--bg-tab-active, var(--bg-toolbar)) !important;
+  color: var(--text) !important;
+  border-radius: 7px 7px 0 0;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  transition: none !important;
+  will-change: transform;
+  cursor: grabbing !important;
+}
+
+body.vertical-tabs #vtabs-slot .tab-item.is-chrome-dragging {
+  border-radius: 6px;
+}
+
 .tab-item.is-dragging {
   opacity: 0.4;
   transform: scale(0.96);
