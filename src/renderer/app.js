@@ -6068,7 +6068,17 @@ function syncActiveTabSplitView(tab) {
         dirty: !!partner.dirty
       });
     } else if (partner.isNotebook) {
-      sendToSplit({ type: 'split-new-notebook', template: state.noteTemplate || 'lined' });
+      sendToSplit({
+        type: 'split-new-notebook',
+        name: partner.name,
+        template: partner.pagePlan?.[0]?.template || state.noteTemplate || 'lined',
+        annotations: partner.annotations ? cloneAnnotations(partner.annotations) : undefined,
+        pagePlan: Array.isArray(partner.pagePlan) && partner.pagePlan.length
+          ? JSON.parse(JSON.stringify(partner.pagePlan))
+          : undefined,
+        zoom: partner.zoom,
+        dirty: !!partner.dirty
+      });
     }
   }
 }
@@ -6081,7 +6091,10 @@ async function finishReturnSplitTab(data) {
     if (data && !data.empty) {
       if (typeof data.zoom === 'number') pair.right.zoom = data.zoom;
       if (data.annotations) pair.right.annotations = data.annotations;
-      if (Array.isArray(data.pagePlan) && data.pagePlan.length) pair.right.pagePlan = data.pagePlan;
+      if (Array.isArray(data.pagePlan) && data.pagePlan.length) {
+        pair.right.pagePlan = data.pagePlan;
+        pair.right.numPages = data.pagePlan.length;
+      }
       if (typeof data.dirty === 'boolean') pair.right.dirty = data.dirty;
     }
     const rightName = pair.right.name || 'PDF';
@@ -6181,7 +6194,10 @@ if (!IS_SPLIT_MODE && el.btnSplit) {
       if (partnerTab) {
         if (typeof msg.zoom === 'number') partnerTab.zoom = msg.zoom;
         if (msg.annotations) partnerTab.annotations = msg.annotations;
-        if (Array.isArray(msg.pagePlan) && msg.pagePlan.length) partnerTab.pagePlan = msg.pagePlan;
+        if (Array.isArray(msg.pagePlan) && msg.pagePlan.length) {
+          partnerTab.pagePlan = msg.pagePlan;
+          partnerTab.numPages = msg.pagePlan.length;
+        }
         partnerTab.dirty = !!msg.dirty;
       }
     } else if (msg.type === 'split-focused' || msg.type === 'split-zoom-changed') {
@@ -7068,7 +7084,10 @@ async function init() {
         const opened = await openPdfPath(msg.path, { zoom: msg.zoom || 1.15, activate: true });
         if (opened && msg.annotations) {
           opened.annotations = msg.annotations;
-          if (Array.isArray(msg.pagePlan) && msg.pagePlan.length) opened.pagePlan = msg.pagePlan;
+          if (Array.isArray(msg.pagePlan) && msg.pagePlan.length) {
+            opened.pagePlan = msg.pagePlan;
+            opened.numPages = msg.pagePlan.length;
+          }
           opened.dirty = !!msg.dirty;
           await renderActiveTab();
         }
@@ -7092,7 +7111,21 @@ async function init() {
           window.parent.postMessage({ type: 'split-return-tab', empty: true }, '*');
         }
       } else if (msg.type === 'split-new-notebook') {
-        await createNewNotebook(msg.template || 'blank');
+        state.tabs = [];
+        state.activeTabId = null;
+        const nb = await createNewNotebook(msg.template || 'blank');
+        if (nb) {
+          if (msg.name) nb.name = msg.name;
+          if (Array.isArray(msg.pagePlan) && msg.pagePlan.length) {
+            nb.pagePlan = msg.pagePlan;
+            nb.numPages = msg.pagePlan.length;
+          }
+          if (msg.annotations) nb.annotations = msg.annotations;
+          if (typeof msg.zoom === 'number') nb.zoom = msg.zoom;
+          nb.dirty = !!msg.dirty;
+          renderTabs();
+          await renderActiveTab();
+        }
       } else if (msg.type === 'split-set-theme') {
         if (msg.theme) state.theme = msg.theme;
         if (typeof msg.invertPdf === 'boolean') state.invertPdf = msg.invertPdf;
