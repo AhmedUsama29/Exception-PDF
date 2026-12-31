@@ -39,7 +39,9 @@ Get the latest files from [Releases](https://github.com/AhmedUsama29/Exception-P
 - **Nested tab groups**: organize tabs into colored groups and put subgroups inside parent groups, with smooth drag-and-drop and horizontal or vertical tabs.
 - **Split Screen per tab**: pair any two tabs (including unsaved notebooks) with independent zoom and a single shared toolbar.
 - **Real PDF annotations**: pen, multiply-blended highlighter, and Arabic/English (BiDi) text notes save as standard PDF annotations that stay editable in other readers.
-- **Built-in study tools**: floating scientific calculator, Pomodoro timer, slide bookmarks, prayer times, periodic reminder, focus sounds, Quran radio, and EN/AR translation.
+- **Built-in study tools**: floating scientific calculator, slide bookmarks, and EN/AR translation.
+- **Timer, Reminder & Prayer Times**: Pomodoro study timer, customizable periodic reminders, and automatic prayer times with live countdown and notification sound.
+- **Audio Mixer, Focus Sounds & Quran Radio**: per-app volume mixer with Now Playing controls, offline ambient sounds, and live Quran radio streams.
 - **Light and fast**: on-demand page rendering and canvas allocation keep memory low even on large PDFs.
 
 ---
