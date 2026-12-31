@@ -3987,3 +3987,90 @@ body.is-split-mode .tab-drag-spacer {
   font-size: 12px !important;
   border-radius: 6px !important;
 }
+
+/* ===== Gentle Non-Blocking Support Nudge ===== */
+.support-nudge {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 95;
+  width: 268px;
+  padding: 13px 14px 10px;
+  border-radius: 12px;
+  background: var(--bg-toolbar);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.support-nudge.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.support-nudge-close {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.support-nudge-close:hover {
+  background: var(--bg-tab-hover);
+  color: var(--text);
+}
+
+.support-nudge-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  padding-right: 20px;
+}
+
+.support-nudge-text {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.support-nudge-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.support-nudge-actions button {
+  flex: 1;
+  height: 28px;
+  font-size: 11.5px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.support-nudge-never {
+  display: block;
+  margin: 7px auto 0;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.support-nudge-never:hover {
+  opacity: 1;
+  text-decoration: underline;
+}

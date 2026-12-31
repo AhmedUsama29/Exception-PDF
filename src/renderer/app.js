@@ -6976,6 +6976,73 @@ document.getElementById('about-star-btn')?.addEventListener('click', () => windo
 document.getElementById('about-feedback-btn')?.addEventListener('click', () => window.api.openExternalUrl(FEEDBACK_URL));
 document.getElementById('empty-star-btn')?.addEventListener('click', () => window.api.openExternalUrl(REPO_URL));
 document.getElementById('empty-feedback-btn')?.addEventListener('click', () => window.api.openExternalUrl(FEEDBACK_URL));
+
+// Gentle, non-blocking GitHub Star & Share prompt (at most once every 90 days, never on first launch)
+(function initGentleSupportPrompt() {
+  if (IS_SPLIT_MODE) return;
+  const KEY = 'ex_support_prompt_v1';
+  const COOLDOWN_MS = 90 * 24 * 60 * 60 * 1000; // 90 days (~3 months)
+  const MIN_LAUNCHES = 5;
+  let data;
+  try {
+    data = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+  } catch {
+    data = {};
+  }
+  if (data.dismissedForever) return;
+  data.launches = (Number(data.launches) || 0) + 1;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {}
+
+  const now = Date.now();
+  if (data.launches < MIN_LAUNCHES) return;
+  if (data.lastShownAt && (now - data.lastShownAt) < COOLDOWN_MS) return;
+
+  const saveState = (patch) => {
+    Object.assign(data, patch);
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {}
+  };
+
+  setTimeout(() => {
+    if (document.getElementById('support-nudge')) return;
+    if (document.fullscreenElement) return;
+    saveState({ lastShownAt: Date.now() });
+
+    const card = document.createElement('div');
+    card.id = 'support-nudge';
+    card.className = 'support-nudge';
+    card.innerHTML = `
+      <button type="button" class="support-nudge-close" aria-label="Close" title="Remind me later">×</button>
+      <div class="support-nudge-title">Enjoying Exception PDF?</div>
+      <div class="support-nudge-text">It's free &amp; open-source. A quick star on GitHub or sharing it with a friend helps a lot.</div>
+      <div class="support-nudge-actions">
+        <button type="button" class="primary-btn support-nudge-star">★ Star on GitHub</button>
+        <button type="button" class="secondary-btn support-nudge-share">Share link</button>
+      </div>
+      <button type="button" class="support-nudge-never">Don't show again</button>
+    `;
+    const dismiss = () => {
+      card.classList.remove('is-visible');
+      setTimeout(() => card.remove(), 220);
+    };
+    card.querySelector('.support-nudge-close').onclick = dismiss;
+    card.querySelector('.support-nudge-never').onclick = () => {
+      saveState({ dismissedForever: true });
+      dismiss();
+    };
+    card.querySelector('.support-nudge-star').onclick = () => {
+      window.api.openExternalUrl(REPO_URL);
+      saveState({ dismissedForever: true });
+      dismiss();
+    };
+    card.querySelector('.support-nudge-share').onclick = () => {
+      window.api.copyText?.(REPO_URL);
+      showToast('Link copied — thanks for sharing!', 2400);
+      dismiss();
+    };
+    document.body.appendChild(card);
+    requestAnimationFrame(() => card.classList.add('is-visible'));
+  }, 25000);
+})();
 el.updateDismissBtn?.addEventListener('click', () => el.updateBanner?.classList.add('hidden'));
 el.updateNowBtn?.addEventListener('click', async () => {
   if (!pendingUpdateInfo?.zipballUrl) {
