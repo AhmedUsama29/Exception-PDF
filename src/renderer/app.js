@@ -767,50 +767,6 @@ function updateEraserCursorStyle() {
 let draggedTabId = null;
 let draggedGroupId = null;
 let droppedOnTabBar = false;
-let lastPreviewMove = null; // { targetId, zone }
-
-function flipMoveTabPreview(dragEl, targetEl, zone) {
-  if (!dragEl || !targetEl || dragEl === targetEl || !targetEl.parentNode) return false;
-  if (dragEl.closest('.split-tab-pair') || targetEl.closest('.split-tab-pair')) return false;
-
-  const refNode = zone === 'before' ? targetEl : targetEl.nextSibling;
-  if (dragEl.parentNode === targetEl.parentNode && (dragEl === refNode || dragEl.nextSibling === refNode)) {
-    return false;
-  }
-
-  // Record positions BEFORE moving (FLIP: First)
-  const items = Array.from(el.tabsContainer.querySelectorAll('.tab-item')).filter((n) => n !== dragEl);
-  const firstRects = new Map();
-  for (const n of items) firstRects.set(n, n.getBoundingClientRect());
-
-  // Move dragged DOM element into its preview slot
-  targetEl.parentNode.insertBefore(dragEl, refNode);
-  dragEl.classList.add('is-drag-preview');
-
-  // Measure AFTER & invert (FLIP: Last, Invert, Play)
-  for (const n of items) {
-    const first = firstRects.get(n);
-    if (!first) continue;
-    const last = n.getBoundingClientRect();
-    const dx = first.left - last.left;
-    const dy = first.top - last.top;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-    n.style.transition = 'none';
-    n.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
-    // Force layout once per moved sibling batch via rAF
-    requestAnimationFrame(() => {
-      n.style.transition = 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)';
-      n.style.transform = 'translate3d(0, 0, 0)';
-      setTimeout(() => {
-        if (n.style.transform === 'translate3d(0px, 0px, 0px)' || n.style.transform === 'translate3d(0, 0, 0)') {
-          n.style.transform = '';
-          n.style.transition = '';
-        }
-      }, 210);
-    });
-  }
-  return true;
-}
 
 function getGroupById(id) {
   if (!id) return null;
@@ -1357,7 +1313,6 @@ function createTabEl(tab) {
       isDragging = true;
       draggedTabId = tab.id;
       droppedOnTabBar = false;
-      lastPreviewMove = null;
       item.dataset.dragging = '1';
       item.classList.add('is-chrome-dragging');
       document.body.classList.add('is-dragging-tab');
@@ -1476,7 +1431,6 @@ function createTabEl(tab) {
       clearTabDropIndicators();
       draggedTabId = null;
       droppedOnTabBar = false;
-      lastPreviewMove = null;
     };
 
     const onUp = async (e) => {
@@ -2165,6 +2119,18 @@ async function switchTab(tabId) {
   saveConfig();
 }
 
+function releaseTabPdfResources(tab) {
+  if (!tab) return;
+  if (tab.pdfPageCache?.clear) tab.pdfPageCache.clear();
+  if (tab.pdfDoc) {
+    const sharedByOther = state.tabs.some((t) => t !== tab && t.pdfDoc === tab.pdfDoc);
+    if (!sharedByOther) {
+      try { tab.pdfDoc.destroy(); } catch {}
+    }
+    tab.pdfDoc = null;
+  }
+}
+
 function finalizeCloseTab(tabId) {
   const idx = state.tabs.findIndex((t) => t.id === tabId);
   if (idx === -1) return;
@@ -2178,6 +2144,7 @@ function finalizeCloseTab(tabId) {
   }
   rememberReadingPosition(tab);
   state.tabs.splice(idx, 1);
+  releaseTabPdfResources(tab);
   cleanupEmptyGroups();
   if (state.activeTabId === tabId) {
     state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)]?.id || null;
@@ -2304,8 +2271,8 @@ async function renderActiveTab({ anchor = null } = {}) {
     hlCanvas.className = 'hl-canvas';
     hlCanvas.dataset.page = String(pageNum);
     hlCanvas.dataset.pageKey = pageKey;
-    hlCanvas.width = Math.floor(cssW * dpr);
-    hlCanvas.height = Math.floor(cssH * dpr);
+    hlCanvas.width = 0;
+    hlCanvas.height = 0;
     hlCanvas.style.width = `${cssW}px`;
     hlCanvas.style.height = `${cssH}px`;
 
@@ -2313,8 +2280,8 @@ async function renderActiveTab({ anchor = null } = {}) {
     inkCanvas.className = 'ink-canvas';
     inkCanvas.dataset.page = String(pageNum);
     inkCanvas.dataset.pageKey = pageKey;
-    inkCanvas.width = Math.floor(cssW * dpr);
-    inkCanvas.height = Math.floor(cssH * dpr);
+    inkCanvas.width = 0;
+    inkCanvas.height = 0;
     inkCanvas.style.width = `${cssW}px`;
     inkCanvas.style.height = `${cssH}px`;
     inkCanvas.style.pointerEvents = state.tool === 'scroll' ? 'none' : 'auto';
@@ -2336,9 +2303,13 @@ async function renderActiveTab({ anchor = null } = {}) {
     }
 
     attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, i);
-    redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
+    // For blank note pages or pages with existing text notes, render text layer immediately;
+    // stroke canvases stay 0x0 until page is rendered on-screen or user draws (huge GPU RAM savings!)
+    if (planItem.type === 'blank' || tab.annotations[pageKey]?.texts?.length) {
+      redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
+    }
 
-    return { wrapper, pdfCanvas, pdfTextLayer, pdfPageObj, pdfVp };
+    return { wrapper, pdfCanvas, pdfTextLayer, pdfPageObj, pdfVp, inkCanvas, hlCanvas, textLayer, pageKey };
   }
 
   for (let i = 0; i < tab.pagePlan.length; i++) {
@@ -2466,6 +2437,10 @@ async function renderActiveTab({ anchor = null } = {}) {
       await task.promise;
       pcActiveRenderTasks.delete(b.wrapper);
 
+      if (gen === renderGeneration && b.inkCanvas && b.textLayer && tab.annotations[b.pageKey]?.strokes?.length) {
+        redrawPageOverlay(tab, b.pageKey, b.inkCanvas, b.textLayer);
+      }
+
       if (b.pdfTextLayer && gen === renderGeneration && typeof pdfjsLib.TextLayer === 'function') {
         try {
           b.pdfTextLayer.innerHTML = '';
@@ -2488,16 +2463,25 @@ async function renderActiveTab({ anchor = null } = {}) {
 
   const evictFarPcPage = (item) => {
     if (!item || !item.rendered) return;
-    if (item.activeTask) {
-      try { item.activeTask.cancel(); } catch {}
-      item.activeTask = null;
+    const task = pcActiveRenderTasks.get(item.wrapper);
+    if (task) {
+      try { task.cancel(); } catch {}
+      pcActiveRenderTasks.delete(item.wrapper);
     }
     if (item.pdfCanvas) {
       item.pdfCanvas.width = 0;
       item.pdfCanvas.height = 0;
     }
-    if (item.textLayerEl) {
-      item.textLayerEl.innerHTML = '';
+    if (item.inkCanvas) {
+      item.inkCanvas.width = 0;
+      item.inkCanvas.height = 0;
+    }
+    if (item.hlCanvas) {
+      item.hlCanvas.width = 0;
+      item.hlCanvas.height = 0;
+    }
+    if (item.pdfTextLayer) {
+      item.pdfTextLayer.innerHTML = '';
     }
     item.rendered = false;
   };
@@ -2530,42 +2514,72 @@ async function renderActiveTab({ anchor = null } = {}) {
   }
 }
 
+function ensurePcCanvasSized(canvas) {
+  if (!canvas) return false;
+  if (canvas.width > 0 && canvas.height > 0) return true;
+  const cssW = parseFloat(canvas.style.width) || 600;
+  const cssH = parseFloat(canvas.style.height) || 800;
+  const safeDpr = computePcSafeDpr(cssW, cssH);
+  canvas.width = Math.max(1, Math.floor(cssW * safeDpr));
+  canvas.height = Math.max(1, Math.floor(cssH * safeDpr));
+  return true;
+}
+
 function redrawAllOverlayCanvases(tab) {
   const wrappers = el.pagesContainer.querySelectorAll('.pdf-page-wrapper');
   wrappers.forEach((w) => {
+    const pdfCanvas = w.querySelector('canvas.pdf-canvas');
+    // Skip evicted/not-yet-rendered off-screen PDF pages so Undo/Redo stays instant & low-RAM
+    if (pdfCanvas && pdfCanvas.width === 0) return;
     const pageKey = w.dataset.pageKey;
     const inkCanvas = w.querySelector('canvas.ink-canvas');
     const textLayer = w.querySelector('.text-layer-annotations');
-    if (inkCanvas && inkCanvas.width > 0 && textLayer && pageKey) {
+    if (inkCanvas && textLayer && pageKey) {
       redrawPageOverlay(tab, pageKey, inkCanvas, textLayer);
     }
   });
 }
 
 function redrawPageOverlay(tab, pageKey, inkCanvas, textLayer) {
-  const ctx = inkCanvas.getContext('2d');
-  const w = inkCanvas.width;
-  const h = inkCanvas.height;
-  ctx.clearRect(0, 0, w, h);
-
-  const hlCanvas = inkCanvas.parentElement?.querySelector('canvas.hl-canvas');
-  let hlCtx = null;
-  if (hlCanvas) {
-    if (hlCanvas.width !== w || hlCanvas.height !== h) {
-      hlCanvas.width = w;
-      hlCanvas.height = h;
-    }
-    hlCtx = hlCanvas.getContext('2d');
-    hlCtx.clearRect(0, 0, w, h);
+  const pageAnn = tab.annotations[pageKey];
+  const strokes = pageAnn?.strokes || [];
+  let hasPen = false;
+  let hasHl = false;
+  for (const s of strokes) {
+    if (s.tool === 'highlighter') hasHl = true;
+    else hasPen = true;
   }
 
-  const pageAnn = tab.annotations[pageKey];
-  if (pageAnn?.strokes) {
-    for (const s of pageAnn.strokes) {
+  const hlCanvas = inkCanvas.parentElement?.querySelector('canvas.hl-canvas');
+  let ctx = null;
+  let hlCtx = null;
+
+  if (hasPen) {
+    ensurePcCanvasSized(inkCanvas);
+    ctx = inkCanvas.getContext('2d');
+    ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  } else if (inkCanvas.width > 0 || inkCanvas.height > 0) {
+    inkCanvas.width = 0;
+    inkCanvas.height = 0;
+  }
+
+  if (hlCanvas) {
+    if (hasHl) {
+      ensurePcCanvasSized(hlCanvas);
+      hlCtx = hlCanvas.getContext('2d');
+      hlCtx.clearRect(0, 0, hlCanvas.width, hlCanvas.height);
+    } else if (hlCanvas.width > 0 || hlCanvas.height > 0) {
+      hlCanvas.width = 0;
+      hlCanvas.height = 0;
+    }
+  }
+
+  if (strokes.length) {
+    for (const s of strokes) {
       if (s.tool === 'highlighter' && hlCtx) {
-        drawStrokeOnCanvas(hlCtx, s, w, h);
-      } else {
-        drawStrokeOnCanvas(ctx, s, w, h);
+        drawStrokeOnCanvas(hlCtx, s, hlCanvas.width, hlCanvas.height);
+      } else if (ctx) {
+        drawStrokeOnCanvas(ctx, s, inkCanvas.width, inkCanvas.height);
       }
     }
   }
@@ -3366,6 +3380,7 @@ function attachInkEvents(inkCanvas, tab, pageKey, pdfCanvas, planIndex) {
     if (effectiveTool === 'pen' || effectiveTool === 'highlighter') {
       const isHl = effectiveTool === 'highlighter';
       const targetCanvas = (isHl && inkCanvas.parentElement?.querySelector('canvas.hl-canvas')) || inkCanvas;
+      ensurePcCanvasSized(targetCanvas);
       // Cache all already-committed strokes on THAT layer ONCE before drawing starts -> zero lag!
       strokeCacheCanvas = document.createElement('canvas');
       strokeCacheCanvas.width = targetCanvas.width;
@@ -7254,14 +7269,18 @@ async function init() {
         return;
       }
       if (msg.type === 'split-clear') {
+        const oldTabs = state.tabs.slice();
         state.tabs = [];
         state.activeTabId = null;
+        for (const t of oldTabs) releaseTabPdfResources(t);
         await renderActiveTab();
         return;
       }
       if (msg.type === 'split-open-pdf' && msg.path) {
+        const oldTabs = state.tabs.slice();
         state.tabs = [];
         state.activeTabId = null;
+        for (const t of oldTabs) releaseTabPdfResources(t);
         const opened = await openPdfPath(msg.path, { zoom: msg.zoom || 1.15, activate: true });
         if (opened && msg.annotations) {
           opened.annotations = msg.annotations;
@@ -7285,15 +7304,19 @@ async function init() {
             pagePlan: JSON.parse(JSON.stringify(cur.pagePlan || [])),
             dirty: !!cur.dirty
           }, '*');
+          const oldTabs = state.tabs.slice();
           state.tabs = [];
           state.activeTabId = null;
+          for (const t of oldTabs) releaseTabPdfResources(t);
           await renderActiveTab();
         } else {
           window.parent.postMessage({ type: 'split-return-tab', empty: true }, '*');
         }
       } else if (msg.type === 'split-new-notebook') {
+        const oldTabs = state.tabs.slice();
         state.tabs = [];
         state.activeTabId = null;
+        for (const t of oldTabs) releaseTabPdfResources(t);
         const nb = await createNewNotebook(msg.template || 'blank');
         if (nb) {
           if (msg.name) nb.name = msg.name;
