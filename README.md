@@ -66,14 +66,9 @@ Customize any key inside **`⋮` → Shortcuts**.
 
 ---
 
-## Development
+## Feedback
 
-```bash
-npm install
-npm start
-```
-
-Pushing a `v*` tag triggers [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to build and publish both `ExceptionPDF.zip` and `ExceptionPDF-Android.apk`.
+If you have a feature idea, suggestion, or bug report, please [open an issue](https://github.com/AhmedUsama29/Exception-PDF/issues/new).
 
 ---
 
